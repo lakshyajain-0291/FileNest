@@ -1,0 +1,28 @@
+# Go
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Runtime state (identities, genesis files, local data)
+*.key
+/data/
+/var/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

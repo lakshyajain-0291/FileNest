@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+// Package filenest.api.node.v1 is the local control API of a FileNest peer
+// (filenestd). Applications on the same host (the Python CLI/SDK) use it to
+// index and search; it is not part of the peer-to-peer protocol.
+package filenest.api.node.v1;
+
+service NodeService {
+  // Deduplicate performs pre-indexing deduplication (paper Section 5.2). If
+  // the CID is already indexed anywhere in the network, this peer is
+  // registered as an additional origin of it and duplicate is true; the
+  // caller must then not compute an embedding or call Index.
+  rpc Deduplicate(DeduplicateRequest) returns (DeduplicateResponse);
+
+  // Index inserts (cid, embedding) into the distributed hierarchy with this
+  // peer as origin (paper Section 4.5) and returns once the leaf has stored
+  // the entry. Errors: INVALID_ARGUMENT for a malformed embedding,
+  // DEADLINE_EXCEEDED if the leaf did not confirm before the call deadline.
+  rpc Index(IndexRequest) returns (IndexResponse);
+
+  // Search returns the indexed objects whose embedding has cosine similarity
+  // >= threshold with the query embedding (paper Section 4.7), ranked by
+  // similarity. With every shrink factor 1 the answer is exact with respect
+  // to the routing state; complete reports whether every branch answered
+  // before the call deadline.
+  rpc Search(SearchRequest) returns (SearchResponse);
+
+  // GetStatus reports the peer's identity, the network parameters it runs
+  // with, and the amount of index state it hosts.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+message DeduplicateRequest {
+  string cid = 1;
+}
+
+message DeduplicateResponse {
+  bool duplicate = 1;
+}
+
+message IndexRequest {
+  string cid = 1;
+  // Embedding of the content; dimension must equal Parameters.dimension.
+  repeated float embedding = 2;
+}
+
+message IndexResponse {
+  // Key k(t,D) of the leaf tagging vector that stores the entry.
+  bytes leaf_key = 1;
+}
+
+message SearchRequest {
+  // Query embedding; dimension must equal Parameters.dimension.
+  repeated float embedding = 1;
+  // Match threshold theta_q in [-1, 1]. Unset: cos(beta0).
+  optional double threshold = 2;
+  // Maximum number of results; 0 returns every match.
+  uint32 limit = 3;
+  // Per-depth shrink factors lambda_d in [0, 1] at index d-1 (paper
+  // Section 5.3). Empty: the node's configured default. Used by calibration.
+  repeated double shrink = 4;
+}
+
+message SearchResponse {
+  // Distinct CIDs, highest similarity first.
+  repeated SearchResult results = 1;
+  // True when every explored branch answered before the deadline.
+  bool complete = 2;
+  // Branches whose replica sets could not be reached.
+  uint32 failed_branches = 3;
+}
+
+message SearchResult {
+  string cid = 1;
+  double similarity = 2;
+  // Peers that introduced the content.
+  repeated string origins = 3;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  string peer_id = 1;
+  uint32 connected_peers = 2;
+  Parameters parameters = 3;
+  // Size of the local depth-1 view T_1.
+  uint32 root_vectors = 4;
+  // Tagging vectors this peer holds state for, as primary or replica.
+  uint32 hosted_nodes = 5;
+  // Leaf entries this peer holds, as primary or replica.
+  uint64 hosted_entries = 6;
+}
+
+// Parameters are the network-wide values from the genesis file plus this
+// peer's query defaults.
+message Parameters {
+  string model = 1;
+  uint32 dimension = 2;
+  // D.
+  uint32 max_depth = 3;
+  // Creation thresholds alpha_d (radians) at index d-1.
+  repeated double alpha = 4;
+  // Provisioned query radius beta0 (radians).
+  double beta0 = 5;
+  // Replication factor k_r.
+  uint32 replication = 6;
+  // Default shrink factors lambda_d at index d-1.
+  repeated double shrink = 7;
+}

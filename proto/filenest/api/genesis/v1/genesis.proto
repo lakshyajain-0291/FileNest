@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+// Package filenest.api.genesis.v1 is the network-wide configuration that
+// every peer loads at start-up. It is produced once by the bootstrap tool
+// (`filenest bootstrap`) from a representative corpus C_0 and distributed as
+// a JSON file (canonical protobuf JSON mapping).
+package filenest.api.genesis.v1;
+
+message Genesis {
+  EmbeddingModel model = 1;
+  HierarchyParameters hierarchy = 2;
+  // Replication factor k_r >= 1 (paper Section 5.1).
+  uint32 replication = 3;
+  // Initial depth-1 tagging vectors T_1 (|T_1| = K).
+  repeated RootVector roots = 4;
+}
+
+message EmbeddingModel {
+  // Identifier reported by the embedding service's GetModelInfo.
+  string name = 1;
+  uint32 dimension = 2;
+}
+
+// HierarchyParameters determine the creation-threshold schedule
+// alpha_d = alpha1 * gamma^(d-1), gamma = (beta0/alpha1)^(1/(D-1))
+// (paper Section 4.4). Angles are radians with 0 < beta0 < alpha1 < pi.
+message HierarchyParameters {
+  // D >= 1. With D = 1 the schedule is {alpha1}.
+  uint32 max_depth = 1;
+  // alpha1: eta-quantile of the bootstrap corpus' angles to T_1.
+  double alpha1 = 2;
+  // beta0: provisioned query radius, alpha_D = beta0.
+  double beta0 = 3;
+}
+
+message RootVector {
+  repeated float vector = 1;
+  // Initial count c: the number of bootstrap embeddings in the vector's
+  // cluster, used as a prior weight for the running mean.
+  uint64 count = 2;
+}

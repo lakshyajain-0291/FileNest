@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+// Package filenest.api.embedder.v1 is the embedding service: the function
+// E that maps content and queries into the common vector space (paper
+// Section 4.1). It is a black box to the overlay; peers call it from the
+// application layer before indexing or searching.
+package filenest.api.embedder.v1;
+
+service EmbedderService {
+  // Embed returns one L2-normalised embedding per input, in input order.
+  // Errors: INVALID_ARGUMENT for an empty batch, an empty input, or a
+  // modality the model does not support.
+  rpc Embed(EmbedRequest) returns (EmbedResponse);
+
+  // GetModelInfo describes the served model so clients can check it matches
+  // the model named in the network's genesis file.
+  rpc GetModelInfo(GetModelInfoRequest) returns (GetModelInfoResponse);
+}
+
+// InputKind selects the encoding side for asymmetric retrieval models.
+enum InputKind {
+  INPUT_KIND_UNSPECIFIED = 0;
+  // Content being indexed, E(f).
+  INPUT_KIND_DOCUMENT = 1;
+  // A search query, E(q).
+  INPUT_KIND_QUERY = 2;
+}
+
+// Content is one input. New modalities are added as new oneof members.
+message Content {
+  oneof data {
+    string text = 1;
+  }
+}
+
+message EmbedRequest {
+  InputKind kind = 1;
+  repeated Content inputs = 2;
+}
+
+message Embedding {
+  repeated float values = 1;
+}
+
+message EmbedResponse {
+  repeated Embedding embeddings = 1;
+}
+
+message GetModelInfoRequest {}
+
+message GetModelInfoResponse {
+  // Model identifier, e.g. a Hugging Face repository id.
+  string model = 1;
+  uint32 dimension = 2;
+  // Supported Content oneof members, e.g. "text".
+  repeated string modalities = 3;
+  // Inputs longer than this many tokens are truncated.
+  uint32 max_input_tokens = 4;
+}

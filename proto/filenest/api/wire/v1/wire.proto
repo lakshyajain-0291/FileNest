@@ -1,0 +1,176 @@
+syntax = "proto3";
+
+// Package filenest.api.wire.v1 defines the messages FileNest peers exchange
+// with each other over the overlay (paper Section 4, Figure "State and
+// messages of a single peer").
+//
+// Transport: each request message below is the payload of one
+// request/response exchange on the network protocol named in its comment
+// (see node/internal/overlay/protocols.go). Unless stated otherwise the
+// response payload is empty and means "accepted": the receiver has applied
+// any state change the request implies before acknowledging it.
+//
+// Conventions:
+//   - Vectors are float32 and need not have unit length; similarity is cosine.
+//   - Angles are radians in [0, pi].
+//   - Peer identifiers are the opaque strings of the network layer.
+package filenest.api.wire.v1;
+
+// NodeRef identifies a tagging vector t_{i,d}.
+message NodeRef {
+  // k(t,d) = SHA-256(bytes(t^(1)) || d), 32 bytes, where bytes(t^(1)) is the
+  // creation-time vector encoded as little-endian IEEE-754 float32 values and
+  // d is encoded as a big-endian uint32. Fixed for the vector's lifetime.
+  bytes key = 1;
+  // Depth d in [1, D].
+  uint32 depth = 2;
+}
+
+// Centroid is the mutable state (t, c, psi) of a tagging vector.
+message Centroid {
+  // t: running mean of the embeddings assigned to the vector.
+  repeated float vector = 1;
+  // c: number of assignments (for depth-1 genesis vectors, a prior weight).
+  uint64 count = 2;
+  // psi: covering radius, an upper bound on the angle between t and every
+  // embedding indexed below it.
+  double radius = 3;
+}
+
+// NodeState is a tagging vector together with its state.
+message NodeState {
+  NodeRef ref = 1;
+  Centroid centroid = 2;
+}
+
+// Entry is one indexed content object, stored at a depth-D (leaf) node.
+message Entry {
+  string cid = 1;
+  repeated float embedding = 2;
+  // Peers that introduced the content, first indexer first.
+  repeated string origins = 3;
+}
+
+// Protocol /filenest/index/1: route an embedding one depth down.
+// Sent by the origin peer to the replica set of a depth-1 vector, and by the
+// responsible peer of a depth-d vector to the replica set of the chosen
+// depth-(d+1) child. Writes go to the primary first (paper Section 5.1).
+message IndexRequest {
+  string cid = 1;
+  repeated float embedding = 2;
+  // Peer that introduced the content. The leaf notifies it (IndexedNotice).
+  string origin = 3;
+  // The node being entered and its state as known to the sender *before*
+  // this assignment. A receiver holding no state for target.ref adopts it.
+  NodeState target = 4;
+  // True when this message creates target; target.centroid is then
+  // {embedding, 1, 0} and target.ref.key derives from embedding.
+  bool create = 5;
+}
+
+// Protocol /filenest/indexed/1: leaf -> origin peer, after the leaf stored
+// the entry. Completes an Index call at the origin.
+message IndexedNotice {
+  string cid = 1;
+  NodeRef leaf = 2;
+}
+
+// Protocol /filenest/query/1: evaluate a query at one node. The receiver
+// acknowledges first and processes asynchronously; results travel directly
+// to the client in QueryResult messages.
+message QueryRequest {
+  // Random identifier chosen by the client.
+  bytes query_id = 1;
+  // Peer that receives QueryResult messages.
+  string client = 2;
+  repeated float embedding = 3;
+  // beta_q = arccos(theta_q).
+  double match_radius = 4;
+  // lambda_d at index d-1 (paper Section 5.3); empty means 1 at every depth.
+  repeated double shrink = 5;
+  NodeRef target = 6;
+  // Termination credit carried by this branch, an exact non-negative
+  // rational "p/q". The client starts with 1; a node splits its credit
+  // evenly among the children it forwards to and returns the rest to the
+  // client. The query is complete when the client has recovered credit 1.
+  string credit = 7;
+}
+
+// Protocol /filenest/result/1: node -> client.
+message QueryResult {
+  bytes query_id = 1;
+  // Leaf matches: entries with similarity >= cos(match_radius).
+  repeated Match matches = 2;
+  // Credit returned to the client by this message.
+  string credit = 3;
+  // Children whose replica sets could not be reached.
+  uint32 failed_branches = 4;
+}
+
+message Match {
+  string cid = 1;
+  double similarity = 2;
+  repeated string origins = 3;
+}
+
+// Protocol /filenest/sync/1: primary -> other members of a node's replica
+// set, after the primary changed the node (asynchronous, paper Section 5.1).
+// Receivers merge last-writer-wins by count: a Centroid replaces the stored
+// one unless the stored count is higher; entry origins are unioned.
+message SyncRequest {
+  // The node's own state after the change.
+  NodeState node = 1;
+  oneof change {
+    // Routing node (depth < D): the child that was updated or created.
+    NodeState child = 2;
+    // Leaf node (depth = D): the entry that was added or extended.
+    Entry entry = 3;
+  }
+}
+
+// Protocol /filenest/origin/1: register an additional origin peer for an
+// already-indexed CID at the leaf that holds it (deduplication hit).
+message AddOriginRequest {
+  NodeRef leaf = 1;
+  string cid = 2;
+  string origin = 3;
+}
+
+// DedupRecord is published at key SHA-256(utf8(cid) || "dedup") and stored by
+// the replica set of that key (paper Section 5.2). Immutable: the first
+// record stored for a CID wins.
+message DedupRecord {
+  string cid = 1;
+  // Leaf that holds the entry.
+  NodeRef leaf = 2;
+  string first_origin = 3;
+}
+
+// Protocol /filenest/dedup-get/1. Response: DedupGetResponse.
+message DedupGetRequest {
+  string cid = 1;
+}
+
+message DedupGetResponse {
+  // Unset when no record is stored for the CID.
+  DedupRecord record = 1;
+}
+
+// Protocol /filenest/dedup-put/1.
+message DedupPutRequest {
+  DedupRecord record = 1;
+}
+
+// Protocol /filenest/rootview/1. Response: RootView. Used by a joining peer
+// to obtain the current depth-1 view from any connected peer.
+message RootViewRequest {}
+
+message RootView {
+  repeated NodeState roots = 1;
+}
+
+// Gossip topic "filenest/roots/1": a depth-1 vector was created or its state
+// changed. Receivers merge last-writer-wins by count.
+message RootUpdate {
+  NodeState root = 1;
+}
