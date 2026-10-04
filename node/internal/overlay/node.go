@@ -3,52 +3,230 @@ package overlay
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"slices"
+	"sync"
 
 	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 )
 
-// CONTRACT STUB: the method set and signatures below are frozen; workstream
-// W2 (docs/PLAN.md) replaces the bodies and the Node fields.
-
-var errNotImplemented = errors.New("overlay: not implemented")
+// errNotRunning is returned by operations on a Node that has not been
+// started or has been closed: without its handlers it could not receive the
+// replies those operations wait for.
+var errNotRunning = errors.New("overlay: node is not running")
 
 // Node is a FileNest peer's protocol engine. It is safe for concurrent use.
-type Node struct{}
+type Node struct {
+	net      network.Network
+	cfg      Config
+	log      *slog.Logger
+	codec    codec
+	replicas replicaSet
+
+	store   *store      // hosted tagging vectors
+	roots   *rootView   // T_1
+	dirty   *dirtyRoots // depth-1 nodes to gossip
+	notices *noticeBoard
+	queries *queryRegistry
+	seen    *seenCIDs   // H_p
+	records *dedupStore // dedup records this peer is responsible for
+
+	life lifecycle
+}
 
 // New validates cfg and returns a Node that will communicate over net. The
 // Node does not touch the network until Start.
 func New(net network.Network, cfg Config) (*Node, error) {
-	return nil, errNotImplemented
+	if net == nil {
+		return nil, invalidf("nil network")
+	}
+	cfg, err := prepare(cfg)
+	if err != nil {
+		return nil, err
+	}
+	depth := cfg.Schedule.MaxDepth()
+	return &Node{
+		net:   net,
+		cfg:   cfg,
+		log:   cfg.Logger,
+		codec: codec{dim: cfg.Dimension, depth: depth},
+		replicas: replicaSet{
+			net:     net,
+			size:    cfg.Replication,
+			weights: cfg.ReadWeights,
+			timeout: cfg.AckTimeout,
+			draw:    rand.Float64,
+		},
+		store:   newStore(depth),
+		roots:   newRootView(cfg.Roots),
+		dirty:   &dirtyRoots{},
+		notices: newNoticeBoard(),
+		queries: newQueryRegistry(),
+		seen:    newSeenCIDs(),
+		records: newDedupStore(),
+	}, nil
+}
+
+// handlers maps every overlay protocol to its handler.
+func (n *Node) handlers() map[network.Protocol]network.Handler {
+	return map[network.Protocol]network.Handler{
+		ProtoIndex:    n.handleIndex,
+		ProtoIndexed:  n.handleIndexed,
+		ProtoQuery:    n.handleQuery,
+		ProtoResult:   n.handleResult,
+		ProtoSync:     n.handleSync,
+		ProtoOrigin:   n.handleOrigin,
+		ProtoDedupGet: n.handleDedupGet,
+		ProtoDedupPut: n.handleDedupPut,
+		ProtoRootView: n.handleRootView,
+	}
 }
 
 // Start registers the protocol handlers, subscribes to root gossip and
 // merges the depth-1 view of connected peers into the genesis view.
-func (n *Node) Start(ctx context.Context) error { return errNotImplemented }
+func (n *Node) Start(ctx context.Context) error {
+	err := n.life.start(func() (func(), error) {
+		for p, h := range n.handlers() {
+			n.net.Handle(p, h)
+		}
+		cancel, err := n.net.Subscribe(TopicRoots, n.onRootUpdate)
+		if err != nil {
+			n.unregister()
+			return nil, err
+		}
+		return cancel, nil
+	})
+	if err != nil {
+		return err
+	}
+	n.life.spawn(n.runRootPublisher)
+	n.fetchRootViews(ctx)
+	return nil
+}
+
+func (n *Node) unregister() {
+	for p := range n.handlers() {
+		n.net.Handle(p, nil)
+	}
+}
 
 // Close stops background work and unregisters the handlers. It does not
 // close the network.
-func (n *Node) Close() error { return errNotImplemented }
+func (n *Node) Close() error {
+	n.life.stop(n.unregister)
+	return nil
+}
 
 // Deduplicate implements pre-indexing deduplication (paper Section 5.2):
 // if cid is already indexed anywhere, the local peer is registered as an
 // additional origin and the result is true.
 func (n *Node) Deduplicate(ctx context.Context, cid string) (bool, error) {
-	return false, errNotImplemented
+	return n.deduplicate(ctx, cid)
 }
 
 // Index inserts (cid, embedding) with the local peer as origin and returns
 // the key of the leaf that stored it, once the leaf has confirmed.
 func (n *Node) Index(ctx context.Context, cid string, embedding hierarchy.Vector) (hierarchy.Key, error) {
-	return hierarchy.Key{}, errNotImplemented
+	return n.index(ctx, cid, embedding)
 }
 
 // Search resolves q. It returns when every explored branch has answered or
 // ctx is done; in the latter case it returns the matches received so far
 // with Complete false and a nil error.
 func (n *Node) Search(ctx context.Context, q Query) (SearchResult, error) {
-	return SearchResult{}, errNotImplemented
+	return n.search(ctx, q)
 }
 
 // Status reports the Node's identity, parameters and hosted state.
-func (n *Node) Status() Status { return Status{} }
+func (n *Node) Status() Status {
+	nodes, entries := n.store.counts()
+	return Status{
+		PeerID:         n.net.Self(),
+		ConnectedPeers: len(n.net.Peers()),
+		Parameters: Parameters{
+			Model:       n.cfg.Model,
+			Dimension:   n.cfg.Dimension,
+			Alpha:       n.cfg.Schedule.Alphas(),
+			Beta0:       n.cfg.Schedule.Beta0(),
+			Replication: n.cfg.Replication,
+			Shrink:      slices.Clone(n.cfg.Shrink),
+		},
+		RootVectors:   n.roots.size(),
+		HostedNodes:   nodes,
+		HostedEntries: entries,
+	}
+}
+
+// lifecycle tracks whether a Node runs and owns its background goroutines,
+// so that Close can stop and wait for every one of them.
+type lifecycle struct {
+	mu          sync.Mutex
+	phase       phase
+	ctx         context.Context // cancelled by stop
+	cancel      context.CancelFunc
+	unsubscribe func()
+	wg          sync.WaitGroup
+}
+
+// phase is a Node's position in its life: new, running, then closed.
+type phase int
+
+const (
+	phaseNew phase = iota
+	phaseRunning
+	phaseClosed
+)
+
+// start runs setup, which returns the gossip unsubscribe function, and
+// enters the running phase. It fails if the Node was started before.
+func (l *lifecycle) start(setup func() (unsubscribe func(), err error)) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase != phaseNew {
+		return errors.New("overlay: node already started")
+	}
+	unsubscribe, err := setup()
+	if err != nil {
+		return err
+	}
+	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.unsubscribe, l.phase = unsubscribe, phaseRunning
+	return nil
+}
+
+func (l *lifecycle) running() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.phase == phaseRunning
+}
+
+// spawn runs f in a goroutine with a context cancelled by stop. It reports
+// false, without running f, unless the Node is running.
+func (l *lifecycle) spawn(f func(ctx context.Context)) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase != phaseRunning {
+		return false
+	}
+	ctx := l.ctx
+	l.wg.Go(func() { f(ctx) })
+	return true
+}
+
+// stop enters the closed phase; if the Node was running it calls teardown,
+// ends the subscription, cancels background work and waits for it.
+func (l *lifecycle) stop(teardown func()) {
+	l.mu.Lock()
+	was := l.phase
+	l.phase = phaseClosed
+	l.mu.Unlock()
+	if was != phaseRunning {
+		return
+	}
+	teardown()
+	l.unsubscribe()
+	l.cancel()
+	l.wg.Wait()
+}

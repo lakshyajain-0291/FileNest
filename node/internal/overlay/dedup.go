@@ -1,0 +1,238 @@
+package overlay
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+
+	wirev1 "github.com/lakshyajain-0291/FileNest/node/gen/filenest/api/wire/v1"
+	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
+	"github.com/lakshyajain-0291/FileNest/node/internal/network"
+)
+
+// dedupKey returns SHA-256(utf8(cid) || "dedup"), the key whose replica set
+// stores the CID's dedup record. The suffix keeps the namespace disjoint
+// from tagging-vector keys (paper Section 5.2).
+func dedupKey(cid string) []byte {
+	k := sha256.Sum256([]byte(cid + "dedup"))
+	return k[:]
+}
+
+// deduplicate implements Deduplicate: H_p first, then the dedup record.
+func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
+	if err := validCID(cid); err != nil {
+		return false, err
+	}
+	if !n.life.running() {
+		return false, errNotRunning
+	}
+	s, ok := n.seen.get(cid)
+	if !ok {
+		rec, found, err := n.lookupDedup(ctx, cid)
+		if err != nil || !found {
+			return false, err
+		}
+		s = seenCID{leaf: rec.leaf, isOrigin: rec.firstOrigin == n.net.Self()}
+		n.seen.put(cid, s)
+	}
+	if err := n.registerOrigin(ctx, cid, s); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// lookupDedup asks the dedup key's replica set, in read order, for the
+// record of cid. Deduplication only gates indexing, and indexing a CID
+// twice is safe (the leaf unions origins, the client merges by CID), so a
+// replica set that cannot be reached means "not found" rather than an
+// error; only the caller's own cancellation is returned.
+func (n *Node) lookupDedup(ctx context.Context, cid string) (dedupRecord, bool, error) {
+	payload, err := proto.Marshal(&wirev1.DedupGetRequest{Cid: cid})
+	if err != nil {
+		return dedupRecord{}, false, err
+	}
+	resp, err := n.replicas.read(ctx, dedupKey(cid), ProtoDedupGet, payload)
+	if err != nil {
+		if ctx.Err() != nil {
+			return dedupRecord{}, false, ctx.Err()
+		}
+		n.log.Warn("overlay: dedup lookup failed, treating CID as new", "cid", cid, "err", err)
+		return dedupRecord{}, false, nil
+	}
+	var msg wirev1.DedupGetResponse
+	if err := unmarshal(resp, &msg); err != nil {
+		return dedupRecord{}, false, err
+	}
+	if msg.GetRecord() == nil {
+		return dedupRecord{}, false, nil
+	}
+	got, rec, err := n.codec.dedupRecord(msg.GetRecord())
+	if err != nil {
+		return dedupRecord{}, false, err
+	}
+	if got != cid {
+		return dedupRecord{}, false, fmt.Errorf("overlay: dedup lookup for %q returned %q", cid, got)
+	}
+	return rec, true, nil
+}
+
+// registerOrigin adds the local peer to the origins of cid at its leaf, in
+// write order, unless it is one already.
+func (n *Node) registerOrigin(ctx context.Context, cid string, s seenCID) error {
+	if s.isOrigin {
+		return nil
+	}
+	payload, err := proto.Marshal(&wirev1.AddOriginRequest{
+		Leaf:   wireRef(ref{key: s.leaf, depth: n.codec.depth}),
+		Cid:    cid,
+		Origin: string(n.net.Self()),
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := n.replicas.write(ctx, s.leaf[:], ProtoOrigin, payload); err != nil {
+		return fmt.Errorf("overlay: register origin of %s: %w", cid, err)
+	}
+	n.seen.put(cid, seenCID{leaf: s.leaf, isOrigin: true})
+	return nil
+}
+
+// publishDedupRecord stores the record of a CID this peer indexed at every
+// member of the dedup key's replica set, best effort.
+func (n *Node) publishDedupRecord(ctx context.Context, cid string, leaf hierarchy.Key) {
+	rec := dedupRecord{leaf: leaf, firstOrigin: n.net.Self()}
+	payload, err := proto.Marshal(&wirev1.DedupPutRequest{Record: n.codec.wireDedupRecord(cid, rec)})
+	if err == nil {
+		err = n.replicas.each(ctx, dedupKey(cid), "", ProtoDedupPut, payload)
+	}
+	if err != nil {
+		n.log.Warn("overlay: publish dedup record", "cid", cid, "err", err)
+	}
+}
+
+// handleDedupGet serves ProtoDedupGet.
+func (n *Node) handleDedupGet(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+	var req wirev1.DedupGetRequest
+	if err := unmarshal(payload, &req); err != nil {
+		return nil, err
+	}
+	if err := validCID(req.GetCid()); err != nil {
+		return nil, err
+	}
+	var resp wirev1.DedupGetResponse
+	if rec, ok := n.records.get(req.GetCid()); ok {
+		resp.Record = n.codec.wireDedupRecord(req.GetCid(), rec)
+	}
+	return proto.Marshal(&resp)
+}
+
+// handleDedupPut serves ProtoDedupPut; the first record stored for a CID
+// wins.
+func (n *Node) handleDedupPut(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+	var req wirev1.DedupPutRequest
+	if err := unmarshal(payload, &req); err != nil {
+		return nil, err
+	}
+	cid, rec, err := n.codec.dedupRecord(req.GetRecord())
+	if err != nil {
+		return nil, err
+	}
+	n.records.putFirst(cid, rec)
+	return nil, nil
+}
+
+// handleOrigin serves ProtoOrigin. An unknown leaf or CID is an error, so
+// that the sender tries the next replica; a change is replicated by SYNC.
+func (n *Node) handleOrigin(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+	var req wirev1.AddOriginRequest
+	if err := unmarshal(payload, &req); err != nil {
+		return nil, err
+	}
+	leaf, err := n.codec.leaf(req.GetLeaf())
+	if err != nil {
+		return nil, err
+	}
+	if err := validCID(req.GetCid()); err != nil {
+		return nil, err
+	}
+	origin, err := peerID(req.GetOrigin())
+	if err != nil {
+		return nil, err
+	}
+
+	h := n.store.get(leaf)
+	if h == nil || h.ref.depth != n.codec.depth {
+		return nil, fmt.Errorf("overlay: leaf %s not hosted", leaf)
+	}
+	h.mu.Lock()
+	if _, ok := h.entries[req.GetCid()]; !ok {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("overlay: CID %s not stored at leaf %s", req.GetCid(), leaf)
+	}
+	e, changed := h.mergeEntry(req.GetCid(), entry{origins: []network.PeerID{origin}})
+	delta := &wirev1.SyncRequest{
+		Node:   wireState(h.ref, h.state),
+		Change: &wirev1.SyncRequest_Entry{Entry: wireEntry(req.GetCid(), e)},
+	}
+	h.mu.Unlock()
+
+	if changed && !n.life.spawn(func(ctx context.Context) { n.replicate(ctx, leaf, delta) }) {
+		return nil, errNotRunning
+	}
+	return nil, nil
+}
+
+// seenCID is the H_p entry of a CID: the leaf that holds it and whether the
+// local peer is registered among its origins.
+type seenCID struct {
+	leaf     hierarchy.Key
+	isOrigin bool
+}
+
+// seenCIDs is the local table H_p (paper Section 5.2).
+type seenCIDs struct {
+	mu   sync.Mutex
+	cids map[string]seenCID
+}
+
+func newSeenCIDs() *seenCIDs { return &seenCIDs{cids: make(map[string]seenCID)} }
+
+func (s *seenCIDs) get(cid string) (seenCID, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.cids[cid]
+	return c, ok
+}
+
+func (s *seenCIDs) put(cid string, c seenCID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cids[cid] = c
+}
+
+// dedupStore holds the dedup records whose key this peer is in the replica
+// set of. Records are immutable: the first one stored for a CID wins.
+type dedupStore struct {
+	mu      sync.Mutex
+	records map[string]dedupRecord
+}
+
+func newDedupStore() *dedupStore { return &dedupStore{records: make(map[string]dedupRecord)} }
+
+func (s *dedupStore) get(cid string) (dedupRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[cid]
+	return r, ok
+}
+
+func (s *dedupStore) putFirst(cid string, r dedupRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.records[cid]; !ok {
+		s.records[cid] = r
+	}
+}

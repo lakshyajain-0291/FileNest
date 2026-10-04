@@ -650,7 +650,8 @@ func (x *Match) GetOrigins() []string {
 // Protocol /filenest/sync/1: primary -> other members of a node's replica
 // set, after the primary changed the node (asynchronous, paper Section 5.1).
 // Receivers merge last-writer-wins by count: a Centroid replaces the stored
-// one unless the stored count is higher; entry origins are unioned.
+// one if its count is higher, or equal with a larger radius (the
+// conservative choice for pruning); entry origins are unioned.
 type SyncRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The node's own state after the change.
@@ -1088,7 +1089,7 @@ func (x *RootView) GetRoots() []*NodeState {
 }
 
 // Gossip topic "filenest/roots/1": a depth-1 vector was created or its state
-// changed. Receivers merge last-writer-wins by count.
+// changed. Receivers merge as for SyncRequest.
 type RootUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Root          *NodeState             `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
