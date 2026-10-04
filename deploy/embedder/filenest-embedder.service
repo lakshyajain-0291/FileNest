@@ -1,0 +1,21 @@
+# systemd user unit for the FileNest embedding service (filenest-embedder).
+# install.sh copies it to ~/.config/systemd/user/ and enables it; settings
+# live in ~/filenest/embedder.env. It keeps running after logout and starts
+# at boot only if lingering is enabled for the user (loginctl enable-linger).
+
+[Unit]
+Description=FileNest embedding service (gRPC filenest.api.embedder.v1)
+
+[Service]
+Type=simple
+EnvironmentFile=%h/filenest/embedder.env
+# $FILENEST_EMBEDDER_ARGS is split at whitespace into zero or more flags;
+# filenest-embedder reads FILENEST_EMBEDDER_MODEL from the environment itself.
+ExecStart=%h/filenest/venv/bin/filenest-embedder $FILENEST_EMBEDDER_ARGS
+Restart=on-failure
+RestartSec=10
+# On SIGTERM the server gives running calls 10 s to finish.
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
