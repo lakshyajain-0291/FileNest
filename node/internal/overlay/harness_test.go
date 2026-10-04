@@ -413,3 +413,12 @@ func (c *cluster) checkExact(t *testing.T, res SearchResult, want map[string]flo
 		}
 	}
 }
+
+// get returns the local view's state of a depth-1 vector; tests use it to
+// observe convergence.
+func (v *rootView) get(key hierarchy.Key) (hierarchy.Centroid, bool) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	c, ok := v.roots[key]
+	return c, ok
+}

@@ -7,8 +7,9 @@ so they can be built by independent agents in parallel.
 
 ```
 Phase 0  W0 foundation (contracts, hierarchy, memnet)          ── done
-Phase 1  W1 p2p │ W2 overlay │ W3 daemon │ W4 embedder │ W5 client   (parallel)
-Phase 2  W6 integration: e2e on real libp2p, CI, embedder deployment
+Phase 1  W1 p2p │ W2 overlay │ W3 daemon │ W4 embedder │ W5 client   ── done
+Phase 2  W6 integration: e2e on real libp2p, CI                ── done
+         embedder deployment to 192.0.2.10                      ── needs SSH key access
 Phase 3  evaluation harness, churn re-replication, persistence
 ```
 
@@ -273,14 +274,27 @@ bootstrap.py,calibrate.py,cli.py}`, `python/tests/` except
 
 ## W6 — Integration (lead)
 
-Local multi-peer run of `filenestd` on real libp2p with the Python CLI;
-end-to-end test script; GitHub Actions CI (buf lint + generated-code drift
-check, Go vet/test -race, Python ruff/mypy/pytest); README; deployment of
-the embedder to 192.0.2.10 once SSH key access is set up.
+Done: `scripts/e2e_local.py` builds `filenestd`, starts several peers on
+loopback (real libp2p), indexes from every peer through the Python SDK and
+checks every answer against brute force plus deduplication; it runs in CI
+next to buf lint + generated-code drift check, Go vet/test -race and
+Python ruff/mypy/pytest. Remaining: deploy the embedder to 192.0.2.10 once
+SSH key access is set up (`deploy/embedder/README.md`), then a first
+network bootstrapped from a real corpus with the real model and IPFS.
 
-## Phase 3 (after W6)
+## Phase 3 — next workstreams
 
-* Evaluation harness on `memnet` (messages per query, recall vs `λ`,
-  load per peer) for paper §6.
-* Re-replication on replica-set change (churn), persistent store, radius
-  tightening (§4.6).
+Each is independent of the others and builds on the existing contracts.
+
+* **W7 Evaluation harness** (`node/cmd/fnsim`, memnet): many logical peers
+  in one process; messages per query and per insertion, recall vs `λ`, load
+  per peer, effect of `D`, `K`, `(η, β₀)` — the data for paper §6.
+* **W8 Churn re-replication** (overlay): when `ClosestPeers(key, k_r)` of a
+  hosted node changes, push its state to new members; a "not hosted" reply
+  for QUERY so an empty newcomer is not mistaken for an empty subtree.
+* **W9 Persistence** (overlay store behind an interface): hosted nodes,
+  `H_p` and dedup records survive restarts.
+* **W10 Lookup cache** (p2p): short-lived `ClosestPeers` cache; every hop
+  currently pays a full Kademlia lookup.
+* **W11 Content types** (python `extract`): PDF and other formats; images
+  once a multimodal model is chosen (`Content` oneof in embedder.v1).

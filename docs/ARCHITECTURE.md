@@ -183,11 +183,24 @@ modalities (§4.1 allows jointly trained image/text encoders).
 | `λ*_d` calibration | `filenest calibrate` (binary search, `ρ_d = 1-(1-ρ)/D`) |
 | storage layer, `CID(f)` | `filenest.sdk.storage` (Kubo RPC) |
 
-## 7. Not yet covered
+## 7. Known limitations
 
-* Re-replication when the replica set of a key changes through churn
-  (state currently moves only through `SYNC` on writes).
-* Persistence of hosted state across restarts (in-memory store today).
-* Tightening covering radii from children (§4.6, optional).
-* Load-distributed writes via commutative state (§5.1, future work).
-* Chunk-level dedup, non-text modalities.
+* **Churn.** State moves only through `SYNC` on writes. When peers join,
+  a key's replica set can gain a member without state, which answers a
+  QUERY as an empty subtree; departures within `k_r − 1` per replica set
+  are tolerated (tested). Re-replication is Phase 3 work.
+* **Persistence.** Hosted state is in memory; a restarted peer relies on
+  its replicas.
+* **Lookup cost.** Every hop performs a Kademlia lookup for the replica
+  set; no cache yet.
+* **At-least-once delivery.** INDEX retries after a lost acknowledgment can
+  absorb an embedding twice (counts drift up, the covering invariant still
+  holds); RESULT, SYNC and `IndexedNotice` get a single attempt, so a lost
+  RESULT ends a search incomplete at its deadline.
+* **Root view size.** A `RootView` snapshot must fit `MaxMessageSize`
+  (4 MiB): about 1000 roots at 1024 dimensions.
+* **Security.** Peers are trusted: no authentication of overlay messages,
+  and the embedding service is plaintext gRPC without authentication.
+* Not implemented from the paper: radius tightening from children (§4.6,
+  optional), load-distributed writes (§5.1, future work), chunk-level
+  dedup, non-text modalities.

@@ -111,7 +111,7 @@ func TestIdentityPersists(t *testing.T) {
 	if second.Self() != first.Self() {
 		t.Fatalf("restarted with %s, want the persisted identity %s", second.Self(), first.Self())
 	}
-	if newHost(t, Config{}).Self() == newHost(t, Config{}).Self() {
+	if a, b := newHost(t, Config{}), newHost(t, Config{}); a.Self() == b.Self() {
 		t.Fatalf("two ephemeral hosts share an identity")
 	}
 }

@@ -40,13 +40,6 @@ func (v *rootView) merge(key hierarchy.Key, c hierarchy.Centroid) {
 	}
 }
 
-func (v *rootView) get(key hierarchy.Key) (hierarchy.Centroid, bool) {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	c, ok := v.roots[key]
-	return c, ok
-}
-
 func (v *rootView) candidates() []hierarchy.Candidate {
 	v.mu.RLock()
 	defer v.mu.RUnlock()

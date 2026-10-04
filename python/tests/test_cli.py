@@ -167,6 +167,24 @@ def test_search_warns_about_partial_answers(run, fake_node, capsys):
     assert "partial answer, 3 branches unreachable" in capsys.readouterr().err
 
 
+def test_get_writes_content_to_file(tmp_path, run, opened, fake_store):
+    cid = fake_store.add(b"stored bytes", "a.txt")
+    out = tmp_path / "out.bin"
+
+    assert run("get", cid, "--out", str(out)) == 0
+
+    assert out.read_bytes() == b"stored bytes"
+    assert opened == {"store": "http://ipfs:3"}
+
+
+def test_get_writes_content_to_stdout(run, fake_store, capsysbinary):
+    cid = fake_store.add(b"\x00binary\xff", "b.bin")
+
+    assert run("get", cid) == 0
+
+    assert capsysbinary.readouterr().out == b"\x00binary\xff"
+
+
 def test_status(run, opened, capsys):
     assert run("status") == 0
 

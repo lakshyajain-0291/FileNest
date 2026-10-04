@@ -115,6 +115,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search.set_defaults(command=_search)
 
+    get = commands.add_parser("get", help="fetch a search result's content from IPFS")
+    get.add_argument("cid", help="content identifier, as printed by search")
+    get.add_argument("--out", type=Path, help="file to write (default: standard output)")
+    get.set_defaults(command=_get)
+
     status = commands.add_parser("status", help="show the local peer's status")
     status.set_defaults(command=_status)
 
@@ -185,6 +190,18 @@ def _search(args: argparse.Namespace, connectors: Connectors) -> int:
             f"filenest: warning: partial answer, {result.failed_branches} branches unreachable",
             file=sys.stderr,
         )
+    return 0
+
+
+def _get(args: argparse.Namespace, connectors: Connectors) -> int:
+    """Fetch the bytes of a result from the storage layer (paper Figure 1b,
+    step 6); FileNest itself never holds content."""
+    with connectors.store(args.ipfs_api) as store:
+        data = store.cat(args.cid)
+    if args.out is None:
+        sys.stdout.buffer.write(data)
+    else:
+        args.out.write_bytes(data)
     return 0
 
 

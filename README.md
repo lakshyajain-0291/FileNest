@@ -18,3 +18,38 @@ This branch (`filenest-v2`) is a from-scratch implementation of the paper
 | `python/` | embedding service, client SDK and `filenest` CLI |
 | `deploy/` | deployment of the embedding service |
 | `scripts/` | code generation and local tooling |
+
+## Quick start
+
+Requirements: Go ≥ 1.26, Python ≥ 3.10; for real content, an IPFS (Kubo)
+daemon and the embedding service (`deploy/embedder/README.md`).
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e "./python[dev,bootstrap]"
+(cd node && go test -race ./...)        # Go unit and network tests
+(cd python && pytest)                   # Python tests
+python scripts/e2e_local.py             # 5 real peers on loopback, answers vs brute force
+```
+
+Starting a network:
+
+```bash
+# 1. Once per network: genesis from a representative corpus (needs the embedder)
+filenest bootstrap --corpus corpus/ --k 16 --beta0-deg 15 --depth 3 --out genesis.json
+
+# 2. Every peer: the first starts the network, the others join through it
+(cd node && go build -o ../bin/filenestd ./cmd/filenestd)
+bin/filenestd -genesis genesis.json -listen /ip4/0.0.0.0/tcp/4001
+bin/filenestd -genesis genesis.json -bootstrap /ip4/<ip>/tcp/4001/p2p/<peer-id>
+
+# 3. Use it (talks to the local peer, the embedder and IPFS)
+filenest add notes/*.md
+filenest search "decentralised search without a central index"
+filenest get <cid> --out result.md
+filenest status
+```
+
+`filenestd` prints its `p2p address:` lines (use one for `-bootstrap`) and
+its `api address:`. The CLI reads `FILENEST_NODE`, `FILENEST_EMBEDDER` and
+`FILENEST_IPFS_API` (defaults `127.0.0.1:7070`, `192.0.2.10:50051`,
+`http://127.0.0.1:5001`).
