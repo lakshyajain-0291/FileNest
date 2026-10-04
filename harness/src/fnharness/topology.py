@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 
 class Machine(enum.StrEnum):
@@ -48,6 +49,15 @@ class MachineSpec:
     def local_port(self, port: int) -> int:
         """The orchestrator-side port of this machine's loopback ``port``."""
         return port + (self.tunnel_offset or 0)
+
+    @property
+    def kubo_api_from_orchestrator(self) -> str:
+        """``kubo_api`` as the orchestrator reaches it (through the tunnel
+        for a remote machine; the cluster forwards the Kubo port too)."""
+        url = urlsplit(self.kubo_api)
+        if url.port is None:
+            raise ValueError(f"kubo_api {self.kubo_api} has no explicit port")
+        return urlunsplit(url._replace(netloc=f"127.0.0.1:{self.local_port(url.port)}"))
 
 
 @dataclass(frozen=True, slots=True)
