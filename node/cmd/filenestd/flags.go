@@ -22,6 +22,8 @@ type options struct {
 	identity            string
 	listen              []string
 	bootstrap           []string
+	relayService        bool
+	relays              []string
 	api                 string
 	ackTimeout          time.Duration
 	shrink              []float64
@@ -29,6 +31,7 @@ type options struct {
 	rootPublishInterval time.Duration
 	searchTimeout       time.Duration
 	logLevel            slog.Level
+	trace               string
 }
 
 // parseFlags parses the command line. Usage and flag syntax errors are
@@ -45,6 +48,10 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	fs.Func("listen", "p2p listen multiaddr; repeatable (default "+defaultListen+")", appendTo(&o.listen))
 	fs.Func("bootstrap", "multiaddr ending in /p2p/<peer-id> of a peer to join through; repeatable; "+
 		"none starts a new network", appendTo(&o.bootstrap))
+	fs.BoolVar(&o.relayService, "relay-service", false,
+		"relay connections for peers that cannot be dialled directly; for directly reachable peers only")
+	fs.Func("relay", "multiaddr ending in /p2p/<peer-id> of a relay peer to be reached through, "+
+		"for a peer that cannot be dialled directly (e.g. behind a firewall); repeatable", appendTo(&o.relays))
 	fs.StringVar(&o.api, "api", "127.0.0.1:7070", "TCP address of the local gRPC API")
 	fs.DurationVar(&o.ackTimeout, "ack-timeout", 2*time.Second,
 		"time to wait for a replica's acknowledgment before trying the next (tau)")
@@ -58,6 +65,8 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	fs.DurationVar(&o.searchTimeout, "search-timeout", api.DefaultSearchTimeout,
 		"time limit of a search whose caller set no deadline")
 	fs.TextVar(&o.logLevel, "log-level", slog.LevelInfo, "minimum log level: debug, info, warn or error")
+	fs.StringVar(&o.trace, "trace", "",
+		"file to append protocol trace records to (JSON lines, see docs/TRACING.md); empty disables tracing")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}

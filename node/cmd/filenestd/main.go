@@ -63,6 +63,15 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: opts.logLevel}))
+	var trace *slog.Logger
+	if opts.trace != "" {
+		f, openErr := os.OpenFile(opts.trace, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if openErr != nil {
+			return fmt.Errorf("trace: %w", openErr)
+		}
+		defer closeInto(&err, "trace file", f.Close)
+		trace = slog.New(slog.NewJSONHandler(f, nil))
+	}
 
 	cfg, err := config.Load(opts.genesis, config.Local{
 		AckTimeout:          opts.ackTimeout,
@@ -70,6 +79,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		Shrink:              opts.shrink,
 		RootPublishInterval: opts.rootPublishInterval,
 		Logger:              logger,
+		Trace:               trace,
 	})
 	if err != nil {
 		return err
@@ -86,6 +96,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		ListenAddrs:  opts.listen,
 		Bootstrap:    opts.bootstrap,
 		IdentityPath: opts.identity,
+		RelayService: opts.relayService,
+		Relays:       opts.relays,
 		Logger:       logger,
 	})
 	if err != nil {

@@ -39,6 +39,9 @@ func TestParseFlags(t *testing.T) {
 		"-listen", "/ip4/127.0.0.1/udp/4001/quic-v1",
 		"-bootstrap", "/ip4/10.0.0.1/tcp/4001/p2p/peer-a",
 		"-bootstrap", "/ip4/10.0.0.2/tcp/4001/p2p/peer-b",
+		"-relay-service",
+		"-relay", "/ip4/10.0.0.3/tcp/4001/p2p/relay-a",
+		"-relay", "/ip4/10.0.0.4/tcp/4001/p2p/relay-b",
 		"-api", "127.0.0.1:0",
 		"-ack-timeout", "500ms",
 		"-shrink", "1, 0.5,0",
@@ -46,6 +49,7 @@ func TestParseFlags(t *testing.T) {
 		"-root-publish-interval", "1m",
 		"-search-timeout", "30s",
 		"-log-level", "debug",
+		"-trace", "trace.jsonl",
 	}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +58,8 @@ func TestParseFlags(t *testing.T) {
 		genesis:             "net/genesis.json",
 		listen:              []string{"/ip4/127.0.0.1/tcp/4001", "/ip4/127.0.0.1/udp/4001/quic-v1"},
 		bootstrap:           []string{"/ip4/10.0.0.1/tcp/4001/p2p/peer-a", "/ip4/10.0.0.2/tcp/4001/p2p/peer-b"},
+		relayService:        true,
+		relays:              []string{"/ip4/10.0.0.3/tcp/4001/p2p/relay-a", "/ip4/10.0.0.4/tcp/4001/p2p/relay-b"},
 		api:                 "127.0.0.1:0",
 		ackTimeout:          500 * time.Millisecond,
 		shrink:              []float64{1, 0.5, 0},
@@ -61,6 +67,7 @@ func TestParseFlags(t *testing.T) {
 		rootPublishInterval: time.Minute,
 		searchTimeout:       30 * time.Second,
 		logLevel:            slog.LevelDebug,
+		trace:               "trace.jsonl",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("options =\n%+v\nwant\n%+v", got, want)

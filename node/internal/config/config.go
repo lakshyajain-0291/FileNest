@@ -26,6 +26,7 @@ type Local struct {
 	Shrink              []float64
 	RootPublishInterval time.Duration
 	Logger              *slog.Logger
+	Trace               *slog.Logger
 }
 
 // Load reads the genesis file at path, validates it and returns the overlay
@@ -84,5 +85,6 @@ func parse(data []byte, local Local) (overlay.Config, error) {
 		Shrink:              local.Shrink,
 		RootPublishInterval: local.RootPublishInterval,
 		Logger:              local.Logger,
+		Trace:               local.Trace,
 	}, nil
 }
