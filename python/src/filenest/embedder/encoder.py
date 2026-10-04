@@ -82,7 +82,7 @@ class SentenceTransformerModel(Protocol):
     def max_seq_length(self) -> int:
         """Token limit; longer inputs are truncated."""
 
-    def get_sentence_embedding_dimension(self) -> int | None:
+    def get_embedding_dimension(self) -> int | None:
         """Output dimension, or None if the model cannot tell."""
 
     def encode(
@@ -126,7 +126,7 @@ class SentenceTransformerEncoder(Encoder):
 
         Raises ValueError if the model does not report its output dimension.
         """
-        dimension = model.get_sentence_embedding_dimension()
+        dimension = model.get_embedding_dimension()
         if dimension is None:
             raise ValueError(f"{model_name}: the model does not report its embedding dimension")
         self._model = model

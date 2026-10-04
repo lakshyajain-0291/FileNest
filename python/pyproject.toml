@@ -21,7 +21,7 @@ dependencies = [
 # `filenest bootstrap`: spherical k-means over the bootstrap corpus.
 bootstrap = ["scikit-learn>=1.4"]
 # The embedding service (deployed on the GPU server).
-embedder = ["sentence-transformers>=5.1", "torch>=2.4"]
+embedder = ["sentence-transformers>=6.0", "torch>=2.4"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "grpcio-tools>=1.84"]
 
 [project.scripts]

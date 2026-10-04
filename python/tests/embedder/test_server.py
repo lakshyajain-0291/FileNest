@@ -84,7 +84,7 @@ def test_main_serves_the_named_model_until_sigterm(
             self.prompts: dict[str, str] = {}
             self.max_seq_length = 512
 
-        def get_sentence_embedding_dimension(self) -> int:
+        def get_embedding_dimension(self) -> int:
             return 2
 
         def encode(self, sentences: list[str], **kwargs: Any) -> np.ndarray:

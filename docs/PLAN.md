@@ -9,7 +9,7 @@ so they can be built by independent agents in parallel.
 Phase 0  W0 foundation (contracts, hierarchy, memnet)          ── done
 Phase 1  W1 p2p │ W2 overlay │ W3 daemon │ W4 embedder │ W5 client   ── done
 Phase 2  W6 integration: e2e on real libp2p, CI                ── done
-         embedder deployment to 192.0.2.10                      ── needs SSH key access
+         embedder deployed to 192.0.2.10 (GPU, port 50051)      ── done
 Phase 3  evaluation harness, churn re-replication, persistence
 ```
 

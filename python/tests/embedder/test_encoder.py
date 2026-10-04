@@ -31,7 +31,7 @@ class StubModel:
         self.dimension = dimension
         self.calls: list[dict[str, Any]] = []
 
-    def get_sentence_embedding_dimension(self) -> int | None:
+    def get_embedding_dimension(self) -> int | None:
         return self.dimension
 
     def encode(self, sentences: list[str], **kwargs: Any) -> np.ndarray:
