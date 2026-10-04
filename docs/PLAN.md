@@ -278,9 +278,10 @@ Done: `scripts/e2e_local.py` builds `filenestd`, starts several peers on
 loopback (real libp2p), indexes from every peer through the Python SDK and
 checks every answer against brute force plus deduplication; it runs in CI
 next to buf lint + generated-code drift check, Go vet/test -race and
-Python ruff/mypy/pytest. Remaining: deploy the embedder to 192.0.2.10 once
-SSH key access is set up (`deploy/embedder/README.md`), then a first
-network bootstrapped from a real corpus with the real model and IPFS.
+Python ruff/mypy/pytest. The embedding service runs on 192.0.2.10
+(`Qwen/Qwen3-Embedding-0.6B` on the RTX PRO 6000, systemd user unit,
+`deploy/embedder/deploy.sh`). Remaining: a first network bootstrapped from
+a real corpus with the real model and IPFS.
 
 ## Phase 3 — next workstreams
 
