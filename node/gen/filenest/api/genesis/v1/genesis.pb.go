@@ -154,7 +154,7 @@ func (x *EmbeddingModel) GetDimension() uint32 {
 // (paper Section 4.4). Angles are radians with 0 < beta0 < alpha1 < pi.
 type HierarchyParameters struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// D >= 1. With D = 1 the schedule is {alpha1}.
+	// D in [1, 64]. With D = 1 the schedule is {alpha1}.
 	MaxDepth uint32 `protobuf:"varint,1,opt,name=max_depth,json=maxDepth,proto3" json:"max_depth,omitempty"`
 	// alpha1: eta-quantile of the bootstrap corpus' angles to T_1.
 	Alpha1 float64 `protobuf:"fixed64,2,opt,name=alpha1,proto3" json:"alpha1,omitempty"`

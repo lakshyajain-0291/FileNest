@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -33,10 +32,9 @@ type options struct {
 }
 
 // parseFlags parses the command line. Usage and flag syntax errors are
-// written to output; -h yields flag.ErrHelp. Each value is checked on its
-// own here; consistency with the genesis file (one shrink factor per depth,
-// one read weight per replica, a positive weight sum) is checked by
-// overlay.New, the authority on overlay.Config.
+// written to output; -h yields flag.ErrHelp. The values of -shrink and
+// -read-weights are only parsed here: overlay.New, the authority on
+// overlay.Config, validates them against the genesis parameters.
 func parseFlags(args []string, output io.Writer) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("filenestd", flag.ContinueOnError)
@@ -51,10 +49,10 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	fs.DurationVar(&o.ackTimeout, "ack-timeout", 2*time.Second,
 		"time to wait for a replica's acknowledgment before trying the next (tau)")
 	fs.Func("shrink", "default shrink factors lambda_1..lambda_D in [0, 1], comma-separated; "+
-		"empty for exact search", floatList(&o.shrink, checkShrink))
+		"empty for exact search", floatList(&o.shrink))
 	fs.Func("read-weights", "weights of the distribution pi over replica positions used to pick "+
 		"the first replica of a query, comma-separated, one per replica; empty for uniform",
-		floatList(&o.readWeights, checkReadWeight))
+		floatList(&o.readWeights))
 	fs.DurationVar(&o.rootPublishInterval, "root-publish-interval", 2*time.Second,
 		"interval between gossips of the depth-1 vectors this peer applied writes to")
 	fs.DurationVar(&o.searchTimeout, "search-timeout", api.DefaultSearchTimeout,
@@ -97,9 +95,9 @@ func appendTo(dst *[]string) func(string) error {
 }
 
 // floatList returns a flag.Func handler that parses a comma-separated list
-// of numbers into dst, checking each with check. The empty string is the
-// empty list; a repeated flag replaces the earlier list.
-func floatList(dst *[]float64, check func(float64) error) func(string) error {
+// of numbers into dst. The empty string is the empty list; a repeated flag
+// replaces the earlier list.
+func floatList(dst *[]float64) func(string) error {
 	return func(s string) error {
 		if s == "" {
 			*dst = nil
@@ -112,26 +110,9 @@ func floatList(dst *[]float64, check func(float64) error) func(string) error {
 			if err != nil {
 				return fmt.Errorf("element %d: %w", i+1, err)
 			}
-			if err := check(v); err != nil {
-				return fmt.Errorf("element %d: %w", i+1, err)
-			}
 			values[i] = v
 		}
 		*dst = values
 		return nil
 	}
-}
-
-func checkShrink(v float64) error {
-	if !(v >= 0 && v <= 1) {
-		return fmt.Errorf("shrink factor %v outside [0, 1]", v)
-	}
-	return nil
-}
-
-func checkReadWeight(v float64) error {
-	if !(v >= 0) || math.IsInf(v, 1) {
-		return fmt.Errorf("weight %v is not a finite non-negative number", v)
-	}
-	return nil
 }

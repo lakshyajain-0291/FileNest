@@ -6,6 +6,11 @@ import (
 	"slices"
 )
 
+// MaxDepthLimit bounds D. Each depth adds a network hop to every insertion,
+// so useful hierarchies are a handful of levels deep; the bound rejects
+// corrupt parameters before they cost memory.
+const MaxDepthLimit = 64
+
 // Schedule is the depth-dependent creation-threshold schedule
 // alpha_1 > alpha_2 > ... > alpha_D (paper Section 4.4).
 type Schedule struct {
@@ -20,8 +25,8 @@ type Schedule struct {
 // {alpha_1}. Angles are radians and must satisfy 0 < beta0 < alpha1 < pi.
 func NewSchedule(alpha1, beta0 float64, maxDepth int) (Schedule, error) {
 	switch {
-	case maxDepth < 1:
-		return Schedule{}, fmt.Errorf("hierarchy: max depth %d, want >= 1", maxDepth)
+	case maxDepth < 1 || maxDepth > MaxDepthLimit:
+		return Schedule{}, fmt.Errorf("hierarchy: max depth %d, want 1..%d", maxDepth, MaxDepthLimit)
 	case !(0 < beta0 && beta0 < alpha1 && alpha1 < math.Pi):
 		return Schedule{}, fmt.Errorf("hierarchy: need 0 < beta0 < alpha1 < pi, got beta0=%v alpha1=%v", beta0, alpha1)
 	}

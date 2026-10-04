@@ -94,14 +94,16 @@ func TestLoadInvalid(t *testing.T) {
 		{"unknown nested field", func(g map[string]any) {
 			g["hierarchy"].(map[string]any)["alpha2"] = 0.5
 		}, "unknown field"},
-		{"no model", func(g map[string]any) { delete(g, "model") }, "dimension"},
-		{"zero dimension", func(g map[string]any) {
-			g["model"].(map[string]any)["dimension"] = 0
-		}, "dimension"},
-		{"zero replication", func(g map[string]any) { g["replication"] = 0 }, "replication"},
+		{"no model", func(g map[string]any) { delete(g, "model") }, "model name"},
+		{"empty model name", func(g map[string]any) {
+			g["model"].(map[string]any)["name"] = ""
+		}, "model name"},
 		{"no hierarchy", func(g map[string]any) { delete(g, "hierarchy") }, "max depth"},
 		{"zero max depth", func(g map[string]any) {
 			g["hierarchy"].(map[string]any)["maxDepth"] = 0
+		}, "max depth"},
+		{"max depth above limit", func(g map[string]any) {
+			g["hierarchy"].(map[string]any)["maxDepth"] = 4_000_000_000
 		}, "max depth"},
 		{"beta0 above alpha1", func(g map[string]any) {
 			g["hierarchy"].(map[string]any)["beta0"] = 1.5
@@ -110,15 +112,6 @@ func TestLoadInvalid(t *testing.T) {
 			g["hierarchy"].(map[string]any)["alpha1"] = 3.2
 		}, "alpha1 < pi"},
 		{"no roots", func(g map[string]any) { g["roots"] = []any{} }, "no root"},
-		{"root of wrong dimension", func(g map[string]any) {
-			g["roots"].([]any)[1] = map[string]any{"vector": []any{1, 0}, "count": 1}
-		}, "root 1"},
-		{"zero root", func(g map[string]any) {
-			g["roots"].([]any)[0] = map[string]any{"vector": []any{0, 0, 0}, "count": 1}
-		}, "root 0"},
-		{"non-finite root", func(g map[string]any) {
-			g["roots"].([]any)[0] = map[string]any{"vector": []any{"NaN", 1, 0}, "count": 1}
-		}, "root 0"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

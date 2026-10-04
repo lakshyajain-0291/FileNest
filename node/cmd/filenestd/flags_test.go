@@ -75,7 +75,7 @@ func TestParseFlagsLists(t *testing.T) {
 	}{
 		{"empty list", []string{"-shrink", ""}, nil},
 		{"last occurrence wins", []string{"-shrink", "0.1,0.2", "-shrink", "0.3"}, []float64{0.3}},
-		{"bounds included", []string{"-shrink", "0,1"}, []float64{0, 1}},
+		{"values passed through", []string{"-shrink", "0,1.5"}, []float64{0, 1.5}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -99,14 +99,8 @@ func TestParseFlagsInvalid(t *testing.T) {
 		{"missing genesis", nil, "-genesis is required"},
 		{"positional argument", []string{"-genesis", "g.json", "extra"}, `unexpected argument "extra"`},
 		{"unknown flag", []string{"-genesis", "g.json", "-port", "1"}, "-port"},
-		{"shrink above 1", []string{"-genesis", "g.json", "-shrink", "1,1.5"}, "element 2"},
-		{"negative shrink", []string{"-genesis", "g.json", "-shrink", "-0.1"}, "outside [0, 1]"},
-		{"NaN shrink", []string{"-genesis", "g.json", "-shrink", "NaN"}, "outside [0, 1]"},
 		{"malformed shrink", []string{"-genesis", "g.json", "-shrink", "1,x"}, "invalid syntax"},
 		{"empty shrink element", []string{"-genesis", "g.json", "-shrink", "1,,1"}, "element 2"},
-		{"negative read weight", []string{"-genesis", "g.json", "-read-weights", "1,-1"}, "non-negative"},
-		{"infinite read weight", []string{"-genesis", "g.json", "-read-weights", "Inf"}, "finite"},
-		{"NaN read weight", []string{"-genesis", "g.json", "-read-weights", "NaN"}, "finite"},
 		{"zero ack timeout", []string{"-genesis", "g.json", "-ack-timeout", "0s"}, "-ack-timeout must be positive"},
 		{"negative root publish interval", []string{"-genesis", "g.json", "-root-publish-interval", "-1s"},
 			"-root-publish-interval must be positive"},

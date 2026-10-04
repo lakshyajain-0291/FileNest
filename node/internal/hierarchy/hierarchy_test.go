@@ -158,6 +158,7 @@ func TestScheduleRejectsInvalidParameters(t *testing.T) {
 		depth         int
 	}{
 		{"zero depth", 60 * deg, 15 * deg, 0},
+		{"depth above limit", 60 * deg, 15 * deg, MaxDepthLimit + 1},
 		{"beta0 not below alpha1", 15 * deg, 15 * deg, 3},
 		{"alpha1 at pi", math.Pi, 15 * deg, 3},
 		{"beta0 zero", 60 * deg, 0, 3},

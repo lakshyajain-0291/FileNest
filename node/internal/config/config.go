@@ -33,10 +33,12 @@ type Local struct {
 //
 // The file is the canonical protobuf JSON form of genesis.v1.Genesis.
 // Unknown fields are an error, so a misspelt or misplaced parameter is
-// reported instead of silently taking its zero value. The genesis must name
-// a positive dimension, a replication factor of at least 1, a valid
-// creation-threshold schedule and at least one root, every root being a
-// valid vector of that dimension.
+// reported instead of silently taking its zero value. Load checks what only
+// a genesis file can get wrong: the model must be named (clients compare it
+// with their embedding service), the schedule parameters must be valid and
+// at least one root must be given. Everything else (dimension, replication,
+// the roots' vectors) is validated by overlay.New, the authority on
+// overlay.Config.
 func Load(path string, local Local) (overlay.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -56,12 +58,8 @@ func parse(data []byte, local Local) (overlay.Config, error) {
 	if err := protojson.Unmarshal(data, &g); err != nil {
 		return overlay.Config{}, err
 	}
-	dim := int(g.GetModel().GetDimension())
-	if dim == 0 {
-		return overlay.Config{}, errors.New("model dimension must be positive")
-	}
-	if g.GetReplication() == 0 {
-		return overlay.Config{}, errors.New("replication must be at least 1")
+	if g.GetModel().GetName() == "" {
+		return overlay.Config{}, errors.New("model name is empty")
 	}
 	h := g.GetHierarchy()
 	schedule, err := hierarchy.NewSchedule(h.GetAlpha1(), h.GetBeta0(), int(h.GetMaxDepth()))
@@ -73,15 +71,11 @@ func parse(data []byte, local Local) (overlay.Config, error) {
 	}
 	roots := make([]hierarchy.Centroid, len(g.GetRoots()))
 	for i, r := range g.GetRoots() {
-		v := hierarchy.Vector(r.GetVector())
-		if err := hierarchy.Validate(v, dim); err != nil {
-			return overlay.Config{}, fmt.Errorf("root %d: %w", i, err)
-		}
-		roots[i] = hierarchy.Centroid{Vector: v, Count: r.GetCount()}
+		roots[i] = hierarchy.Centroid{Vector: r.GetVector(), Count: r.GetCount()}
 	}
 	return overlay.Config{
 		Model:               g.GetModel().GetName(),
-		Dimension:           dim,
+		Dimension:           int(g.GetModel().GetDimension()),
 		Schedule:            schedule,
 		Replication:         int(g.GetReplication()),
 		Roots:               roots,

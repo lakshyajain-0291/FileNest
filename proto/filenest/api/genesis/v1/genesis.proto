@@ -25,7 +25,7 @@ message EmbeddingModel {
 // alpha_d = alpha1 * gamma^(d-1), gamma = (beta0/alpha1)^(1/(D-1))
 // (paper Section 4.4). Angles are radians with 0 < beta0 < alpha1 < pi.
 message HierarchyParameters {
-  // D >= 1. With D = 1 the schedule is {alpha1}.
+  // D in [1, 64]. With D = 1 the schedule is {alpha1}.
   uint32 max_depth = 1;
   // alpha1: eta-quantile of the bootstrap corpus' angles to T_1.
   double alpha1 = 2;
