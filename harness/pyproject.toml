@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "filenest-harness"
+version = "0.1.0"
+description = "Multi-machine experiment harness for FileNest: peers, workloads, crash faults, metrics and reports"
+license = "MIT"
+requires-python = ">=3.11"
+# The harness drives FileNest only through its public surfaces: the
+# filenestd command line and the filenest SDK (install ../python first).
+dependencies = ["filenest", "numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+
+[project.scripts]
+fnharness = "fnharness.run:main"
+fnreport = "fnharness.report.build:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fnharness"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["fnharness"]
+
+[[tool.mypy.overrides]]
+module = ["grpc.*", "filenest.api.*"]
+ignore_missing_imports = true

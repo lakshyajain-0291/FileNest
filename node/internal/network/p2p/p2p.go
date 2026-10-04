@@ -65,6 +65,17 @@ type Config struct {
 	// its DHT responsibilities) across restarts. Empty means an ephemeral
 	// identity.
 	IdentityPath string
+	// RelayService makes this host a circuit-relay (v2) for peers that
+	// cannot be dialled directly. Relayed connections carry every FileNest
+	// protocol, so the service runs without data or duration limits; only
+	// enable it on hosts that are directly reachable.
+	RelayService bool
+	// Relays are full multiaddrs (ending in /p2p/<peer-id>) of hosts running
+	// RelayService. A host given relays assumes it is not directly reachable
+	// (for example behind a firewall that drops inbound connections): it
+	// reserves a slot on them, advertises the relayed addresses, and upgrades
+	// relayed connections to direct ones by hole punching where possible.
+	Relays []string
 	// Logger receives operational logs; nil means slog.Default().
 	Logger *slog.Logger
 }

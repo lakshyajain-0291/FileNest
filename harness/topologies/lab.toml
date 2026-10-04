@@ -1,0 +1,47 @@
+# 10 peers on the laptop (behind Windows Firewall, reachable through relays)
+# and 35 peers on the GPU server. Relative paths are resolved against this
+# file's directory.
+
+genesis = "../../data/genesis.json"
+embedder = "192.0.2.10:50051"
+
+# Peers that others join through, and peers that relay for firewalled ones.
+bootstrap = ["S0", "S1"]
+relays = ["S0", "S1", "S2", "S3"]
+
+[daemon]
+ack_timeout = "2s"
+root_publish_interval = "1s"
+log_level = "info"
+trace = true
+
+[machines.laptop]
+# Loopback only: no inbound firewall rule is needed and Windows shows no
+# prompt; server peers reach these peers through the relays.
+listen_host = "127.0.0.1"
+workdir = "../../var/laptop"
+filenestd = "../../bin/filenestd.exe"
+kubo_api = "http://127.0.0.1:5001"
+
+[machines.server]
+ssh = "user@192.0.2.10"
+listen_host = "192.0.2.10"
+workdir = "/home/user/filenest/harness/peers"
+filenestd = "/home/user/filenest/harness/bin/filenestd"
+kubo_api = "http://127.0.0.1:5001"
+tunnel_offset = 10000
+
+[[groups]]
+machine = "laptop"
+prefix = "L"
+count = 10
+p2p_base = 4101
+api_base = 7101
+behind_firewall = true
+
+[[groups]]
+machine = "server"
+prefix = "S"
+count = 35
+p2p_base = 4201
+api_base = 7201

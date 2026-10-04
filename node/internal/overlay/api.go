@@ -54,6 +54,11 @@ type Config struct {
 	RootPublishInterval time.Duration
 	// Logger receives operational logs; nil means slog.Default().
 	Logger *slog.Logger
+	// Trace, when non-nil, receives one record per protocol step (message
+	// applied, forwarded, failed over, answered) for diagnostics and
+	// experiments; the events and their attributes are specified in
+	// docs/TRACING.md. Nil disables tracing at no cost.
+	Trace *slog.Logger
 }
 
 // Query is a semantic search request.

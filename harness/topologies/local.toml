@@ -1,0 +1,25 @@
+# Six peers on the orchestrator's machine only: smoke tests of the harness
+# without the server (the embedding service is still the remote one).
+
+genesis = "../../data/genesis.json"
+embedder = "192.0.2.10:50051"
+bootstrap = ["L0"]
+
+[daemon]
+ack_timeout = "1s"
+root_publish_interval = "500ms"
+log_level = "info"
+trace = true
+
+[machines.laptop]
+listen_host = "127.0.0.1"
+workdir = "../../var/local"
+filenestd = "../../bin/filenestd.exe"
+kubo_api = "http://127.0.0.1:5001"
+
+[[groups]]
+machine = "laptop"
+prefix = "L"
+count = 6
+p2p_base = 4301
+api_base = 7301
