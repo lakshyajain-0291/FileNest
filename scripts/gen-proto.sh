@@ -4,6 +4,8 @@
 #   Python: python/src/filenest/api/...  (grpcio-tools)
 # Requires: buf, protoc-gen-go, protoc-gen-go-grpc on PATH and a Python with
 # grpcio-tools (PYTHON, default: .venv python if present, else python3).
+# CI pins buf v1.73.0, protoc-gen-go v1.36.12, protoc-gen-go-grpc v1.6.2 and
+# grpcio-tools 1.84.0; use the same versions to avoid spurious diffs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
