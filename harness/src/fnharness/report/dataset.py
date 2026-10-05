@@ -459,9 +459,24 @@ def _add_paths(chart: dict[str, Any], trace: TraceIndex, start: float, limits: L
 
 
 def run_labels(reports: Sequence[RunReport]) -> dict[str, str]:
-    """Short names by token: ``S2 · seed 7``, with the run ID added when two
-    runs would otherwise share a name."""
-    names = {r.token: f"{r.manifest.scenario} · seed {r.manifest.seed}" for r in reports}
+    """Short names by token: ``S2 · seed 7``. When the runs come from several
+    campaign directories (``runs/v1``, ``runs/v2``: before and after a fix)
+    the directory leads the name, and a replication factor that differs
+    between runs of one scenario is added (S7 compares k_r); the run ID is
+    added only when two runs would still share a name."""
+    campaigns = {r.directory.parent.name for r in reports}
+    k_r: dict[str, set[Any]] = {}
+    for r in reports:
+        k_r.setdefault(r.manifest.scenario, set()).add(r.manifest.parameters.get("k_r"))
+
+    def name(r: RunReport) -> str:
+        parts = [r.directory.parent.name] if len(campaigns) > 1 else []
+        parts += [r.manifest.scenario]
+        if len(k_r[r.manifest.scenario]) > 1:
+            parts.append(f"k_r={r.manifest.parameters.get('k_r')}")
+        return " · ".join([*parts, f"seed {r.manifest.seed}"])
+
+    names = {r.token: name(r) for r in reports}
     clashes = Counter(names.values())
     return {
         r.token: names[r.token] + (f" · {r.manifest.run_id}" if clashes[names[r.token]] > 1 else "")

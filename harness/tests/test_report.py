@@ -681,7 +681,7 @@ def test_fold_series_and_page_data(tmp_path: Path) -> None:
     assert "D" not in group["diff"]
     data = page_data(reports)
     assert data["cats"]["ops"] == ["index", "search", "dedup", "get"]
-    assert set(data["labels"].values()) == {"S2 · seed 7", "S2 · seed 8"}
+    assert set(data["labels"].values()) == {"S2 · k_r=3 · seed 7", "S2 · k_r=1 · seed 8"}
     assert all(set(r["logs"]) <= {*data["cats"]["logs"], "Other"} for r in data["runs"])
 
 
