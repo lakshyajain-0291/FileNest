@@ -98,6 +98,7 @@ type Host struct {
 
 	relay        *relayv2.Relay // with Config.RelayService
 	reservations *reservations  // with Config.Relays
+	lookups      *lookupCache   // answers ClosestPeers
 
 	// ctx is cancelled by Close; it bounds pub/sub, every handler
 	// invocation and every in-flight request.
@@ -221,6 +222,7 @@ func start(ctx context.Context, cfg Config, extra ...libp2p.Option) (*Host, erro
 		handlers: make(map[network.Protocol]network.Handler),
 		topics:   make(map[string]*pubsub.Topic),
 	}
+	h.lookups = newLookupCache(hctx, kad.GetClosestPeers)
 	if cfg.RelayService {
 		// Started directly rather than with libp2p.EnableRelayService, which
 		// starts the service only once AutoNAT finds the host publicly
@@ -338,18 +340,19 @@ func (h *Host) Addrs() []string {
 // Self implements network.Messenger: the libp2p peer ID in its string form.
 func (h *Host) Self() network.PeerID { return h.self }
 
-// ClosestPeers implements network.Locator with an iterative Kademlia lookup.
+// ClosestPeers implements network.Locator with an iterative Kademlia lookup,
+// reused for a short time (see lookupCache).
 //
 // The lookup's result (up to the DHT bucket size, 20, of the closest peers
 // that did not fail to answer) is merged with the local peer and sorted by
 // XOR distance between SHA-256 digests of the key and of each peer ID, the
-// DHT's own metric. Every call is a network lookup; nothing is cached.
+// DHT's own metric.
 func (h *Host) ClosestPeers(ctx context.Context, key []byte, count int) ([]network.PeerID, error) {
 	if h.isClosed() {
 		return nil, network.ErrClosed
 	}
 	candidates := []peer.ID{h.id}
-	found, err := h.dht.GetClosestPeers(ctx, string(key))
+	found, err := h.lookups.closest(ctx, string(key))
 	switch {
 	case err == nil:
 		candidates = append(candidates, found...)

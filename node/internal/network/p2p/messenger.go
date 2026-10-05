@@ -98,7 +98,13 @@ func (h *Host) Request(ctx context.Context, to network.PeerID, p network.Protoco
 		resp, err = h.requestPeer(rctx, to, p, req)
 	}
 	if err != nil {
-		return nil, h.requestError(ctx, err)
+		err = h.requestError(ctx, err)
+		if errors.Is(err, network.ErrUnreachable) {
+			if id, decodeErr := peer.Decode(string(to)); decodeErr == nil {
+				h.lookups.forget(id)
+			}
+		}
+		return nil, err
 	}
 	return resp, nil
 }
