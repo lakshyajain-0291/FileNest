@@ -29,17 +29,8 @@ type Local struct {
 	Trace               *slog.Logger
 }
 
-// Load reads the genesis file at path, validates it and returns the overlay
-// configuration it defines, completed with local.
-//
-// The file is the canonical protobuf JSON form of genesis.v1.Genesis.
-// Unknown fields are an error, so a misspelt or misplaced parameter is
-// reported instead of silently taking its zero value. Load checks what only
-// a genesis file can get wrong: the model must be named (clients compare it
-// with their embedding service), the schedule parameters must be valid and
-// at least one root must be given. Everything else (dimension, replication,
-// the roots' vectors) is validated by overlay.New, the authority on
-// overlay.Config.
+// Load reads the genesis file at path and returns Parse's configuration of
+// its content.
 func Load(path string, local Local) (overlay.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -48,6 +39,26 @@ func Load(path string, local Local) (overlay.Config, error) {
 	cfg, err := parse(data, local)
 	if err != nil {
 		return overlay.Config{}, fmt.Errorf("genesis %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Parse validates a genesis document (for example the one a network bundle
+// embeds) and returns the overlay configuration it defines, completed with
+// local.
+//
+// The document is the canonical protobuf JSON form of genesis.v1.Genesis.
+// Unknown fields are an error, so a misspelt or misplaced parameter is
+// reported instead of silently taking its zero value. Parse checks what only
+// a genesis document can get wrong: the model must be named (clients compare
+// it with their embedding service), the schedule parameters must be valid
+// and at least one root must be given. Everything else (dimension,
+// replication, the roots' vectors) is validated by overlay.New, the
+// authority on overlay.Config.
+func Parse(genesis []byte, local Local) (overlay.Config, error) {
+	cfg, err := parse(genesis, local)
+	if err != nil {
+		return overlay.Config{}, fmt.Errorf("genesis: %w", err)
 	}
 	return cfg, nil
 }

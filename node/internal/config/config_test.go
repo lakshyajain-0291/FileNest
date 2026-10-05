@@ -142,3 +142,33 @@ func TestLoadUnreadable(t *testing.T) {
 		})
 	}
 }
+
+func TestParse(t *testing.T) {
+	data, err := json.Marshal(validGenesis())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := Local{AckTimeout: time.Second}
+	got, err := Parse(data, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Load(writeFile(t, data), local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Parse =\n%+v\nwant Load's\n%+v", got, want)
+	}
+
+	g := validGenesis()
+	g["roots"] = []any{}
+	data, err = json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(data, local); err == nil || !strings.HasPrefix(err.Error(), "genesis: ") ||
+		!strings.Contains(err.Error(), "no root") {
+		t.Errorf("Parse of a genesis without roots = %v, want a genesis error", err)
+	}
+}
