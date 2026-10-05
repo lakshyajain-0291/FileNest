@@ -18,6 +18,7 @@ from filenest.sdk import ServiceError
 
 from fnharness import processes
 from fnharness.processes import (
+    SSH_RETRIES,
     Launch,
     LocalDriver,
     PeerStartError,
@@ -425,7 +426,8 @@ class FakeRun:
 
 def remote(topology: Topology, *responses: tuple[int, str, str]) -> tuple[RemoteDriver, FakeRun]:
     run = FakeRun(*responses)
-    return RemoteDriver(topology, Machine.SERVER, ssh=Ssh("user@server", run=run)), run
+    ssh = Ssh("user@server", run=run, sleep=lambda _: None)
+    return RemoteDriver(topology, Machine.SERVER, ssh=ssh), run
 
 
 def test_remote_prepare_uploads_genesis_and_cleans(lab: Topology) -> None:
@@ -503,9 +505,25 @@ def test_remote_terminate_all(lab: Topology) -> None:
 
 
 def test_remote_command_failure(lab: Topology) -> None:
-    driver, _ = remote(lab, (255, "", "Permission denied (publickey)."))
+    denied = (255, "", "Permission denied (publickey).")
+    driver, run = remote(lab, *[denied] * (SSH_RETRIES + 1))
     with pytest.raises(RemoteError, match="Permission denied"):
         driver.kill("S0")
+    assert len(run.calls) == SSH_RETRIES + 1
+
+
+def test_remote_command_retried_after_connection_reset(lab: Topology) -> None:
+    reset = (255, "", "Connection reset by 192.0.2.10 port 22")
+    driver, run = remote(lab, reset, (0, "", ""))
+    driver.kill("S0")
+    assert len(run.calls) == 2 and run.command(0) == run.command(1)
+
+
+def test_remote_launch_not_retried(lab: Topology) -> None:
+    driver, run = remote(lab, (255, "", "Connection reset by 192.0.2.10 port 22"))
+    with pytest.raises(PeerStartError):
+        driver.launch([Launch(lab.peer("S4"), ())], timeout=5)
+    assert len(run.calls) == 1
 
 
 def test_remote_collect(lab: Topology, tmp_path: Path) -> None:

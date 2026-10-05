@@ -71,6 +71,13 @@ SSH_OPTIONS = (
 )
 SSH_TIMEOUT = 30.0
 """Bound of an SSH command that inspects or signals processes."""
+SSH_RETRIES = 3
+"""Further attempts of an SSH command that failed to connect (ssh exit
+status 255), e.g. when the orchestrator's network reset the connection."""
+SSH_RETRY_PAUSE = 2.0
+"""Seconds before the first retry; doubled before each further one."""
+TUNNEL_RETRY_PAUSE = 2.0
+"""Seconds between attempts to reopen an SSH tunnel that ended."""
 TRANSFER_TIMEOUT = 600.0
 """Bound of an upload by ``install`` and of collecting logs and traces."""
 READY_TIMEOUT = 60.0
@@ -504,10 +511,12 @@ class Ssh:
         *,
         run: Runner = subprocess.run,
         popen: Spawner = subprocess.Popen,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.destination = destination
         self._run = run
         self._popen = popen
+        self._sleep = sleep
 
     def argv(self, command: str | None, *, options: Sequence[str] = ()) -> list[str]:
         """The ssh command line running ``command``, a remote shell command
@@ -522,21 +531,43 @@ class Ssh:
         input: bytes = b"",
         stdout: IO[bytes] | None = None,
         timeout: float,
+        retries: int = SSH_RETRIES,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run ``command`` with ``input`` on its stdin, capturing its output
-        (stdout into ``stdout`` if given); RemoteError on timeout."""
-        try:
-            return self._run(
-                self.argv(command),
-                input=input,
-                stdout=subprocess.PIPE if stdout is None else stdout,
-                stderr=subprocess.PIPE,
-                timeout=timeout,
+        (stdout into ``stdout`` if given); RemoteError on timeout.
+
+        ssh exits with status 255 when the connection fails rather than the
+        command; such a call is retried up to ``retries`` times with growing
+        pauses. Only idempotent commands may be retried: the connection may
+        have failed after the command ran."""
+        pause = SSH_RETRY_PAUSE
+        for attempt in range(retries + 1):
+            try:
+                result = self._run(
+                    self.argv(command),
+                    input=input,
+                    stdout=subprocess.PIPE if stdout is None else stdout,
+                    stderr=subprocess.PIPE,
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired as err:
+                raise RemoteError(
+                    f"{self.destination}: timed out after {timeout:.0f} s: {command}"
+                ) from err
+            if result.returncode != 255 or attempt == retries:
+                return result
+            log.warning(
+                "%s: ssh failed to connect (%s); retrying in %.0f s",
+                self.destination,
+                _text(result.stderr).strip()[:120],
+                pause,
             )
-        except subprocess.TimeoutExpired as err:
-            raise RemoteError(
-                f"{self.destination}: timed out after {timeout:.0f} s: {command}"
-            ) from err
+            if stdout is not None:
+                stdout.seek(0)
+                stdout.truncate()
+            self._sleep(pause)
+            pause *= 2
+        raise AssertionError("unreachable")
 
     def check(self, command: str, *, input: bytes = b"", timeout: float) -> str:
         """Run ``command`` and return its stdout; RemoteError unless it
@@ -582,6 +613,7 @@ class RemoteDriver:
         self._checked = -math.inf
         self._tunnel: subprocess.Popen[bytes] | None = None
         self._tunnel_errors: deque[str] = deque(maxlen=20)
+        self._closing = False
 
     @property
     def genesis(self) -> str:
@@ -649,9 +681,14 @@ class RemoteDriver:
 
     def open(self) -> None:
         """Open the SSH tunnel (``tunnel_forwards``) and return once ssh
-        listens on every forwarded port."""
+        listens on every forwarded port. A tunnel that ends unexpectedly is
+        reopened in the background until ``close``."""
         if self._tunnel is not None:
             return
+        self._closing = False
+        self._open_tunnel()
+
+    def _open_tunnel(self) -> None:
         forwards = tunnel_forwards(self._spec, self._peers)
         if busy := [local for local, _, _ in forwards if _listening(local)]:
             raise RemoteError(
@@ -674,7 +711,7 @@ class RemoteDriver:
         deadline = time.monotonic() + SSH_TIMEOUT
         while not _listening(last):
             if proc.poll() is not None or time.monotonic() > deadline:
-                self.close()
+                self._stop_tunnel()
                 drain.join(timeout=1)
                 raise RemoteError(
                     f"SSH tunnel to {self._where} failed: {' | '.join(self._tunnel_errors)}"
@@ -683,6 +720,10 @@ class RemoteDriver:
         log.info("%s: tunnel open (%d forwards)", self._where, len(forwards))
 
     def close(self) -> None:
+        self._closing = True
+        self._stop_tunnel()
+
+    def _stop_tunnel(self) -> None:
         proc, self._tunnel = self._tunnel, None
         if proc is None:
             return
@@ -706,8 +747,10 @@ class RemoteDriver:
         command = " && ".join(
             [self._ctl("batch-start"), self._ctl("wait-ready", str(math.ceil(timeout)), *names)]
         )
+        # Not retried: peerctl refuses to start a peer that already runs,
+        # and a reset connection may have started some.
         result = self._ssh.call(
-            command, input="".join(lines).encode(), timeout=timeout + SSH_TIMEOUT
+            command, input="".join(lines).encode(), timeout=timeout + SSH_TIMEOUT, retries=0
         )
         addresses: dict[str, list[str]] = {name: [] for name in names}
         ready: set[str] = set()
@@ -796,6 +839,24 @@ class RemoteDriver:
             log.debug("tunnel %s: %s", self._where, line)
         if self._tunnel is proc:
             log.error("SSH tunnel to %s ended: %s", self._where, " | ".join(self._tunnel_errors))
+            threading.Thread(target=self._reopen, args=(proc,), daemon=True).start()
+
+    def _reopen(self, ended: subprocess.Popen[bytes]) -> None:
+        """Reopen the tunnel after ``ended`` stopped, until it is open again
+        or ``close`` is called: peers stay reachable through a network blip."""
+        while not self._closing and self._tunnel is ended:
+            time.sleep(TUNNEL_RETRY_PAUSE)
+            if self._closing or self._tunnel is not ended:
+                return
+            self._tunnel = None
+            try:
+                self._open_tunnel()
+            except RemoteError as err:
+                log.warning("%s: tunnel not reopened yet: %s", self._where, err)
+                self._tunnel = ended
+            else:
+                log.info("%s: tunnel reopened", self._where)
+                return
 
 
 class LocalDriver:
