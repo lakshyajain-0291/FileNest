@@ -162,3 +162,36 @@ func TestDeduplicateAfterShift(t *testing.T) {
 		return ok
 	})
 }
+
+// TestLostSubtreeIsReported checks that data lost with all of its replicas
+// is reported, not silently omitted: with k_r = 1, every search that misses
+// a match because its only replica left must say it is incomplete.
+func TestLostSubtreeIsReported(t *testing.T) {
+	const peers, replication = 12, 1
+	corp := newCorpus(23, peers, 4, 5)
+	c := newCluster(t, peers, testConfig(corp.roots, replication))
+	c.indexAll(t, corp.add(300, allPeers(peers)))
+	c.waitSettled(t)
+	for _, i := range []int{2, 7} {
+		c.leave(i)
+	}
+
+	silent, incomplete := 0, 0
+	for _, p := range corp.probes(48, c.running()) {
+		want := corp.bruteForce(p.vec, math.Acos(p.theta))
+		res := c.search(t, p.from, Query{Embedding: p.vec, Threshold: &p.theta})
+		missed := len(res.Matches) < len(want)
+		switch {
+		case missed && res.Complete:
+			silent++
+		case !res.Complete:
+			incomplete++
+		}
+	}
+	if silent > 0 {
+		t.Errorf("%d searches missed matches lost with their only replica yet reported complete", silent)
+	}
+	if incomplete == 0 {
+		t.Errorf("no search reported a lost subtree; the test exercises nothing")
+	}
+}

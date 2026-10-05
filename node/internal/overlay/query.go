@@ -176,8 +176,18 @@ func (n *Node) evaluate(ctx context.Context, b branch) {
 		h = n.store.get(b.target.key)
 	}
 	if h == nil || h.ref.depth != b.target.depth {
+		// No replica holds the node. Only a genesis root nothing was ever
+		// indexed under is a legitimately empty subtree. Any other node
+		// exists because content was routed into it (its parent lists it,
+		// or the root view shows its count grew), so its state was lost
+		// with its replicas: the branch failed, and the search must not
+		// report itself complete.
 		n.traceEval(b, false, 0, 0, 0)
-		n.reply(ctx, b, nil, b.credit, 0)
+		lost := 0
+		if b.target.depth > 1 || n.roots.indexedUnder(b.target.key) {
+			lost = 1
+		}
+		n.reply(ctx, b, nil, b.credit, lost)
 		return
 	}
 	d := h.ref.depth

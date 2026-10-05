@@ -22,14 +22,32 @@ const rootSnapshotPeers = 3
 type rootView struct {
 	mu    sync.RWMutex
 	roots map[hierarchy.Key]hierarchy.Centroid
+	// prior holds the genesis count of each genesis root (fixed).
+	prior map[hierarchy.Key]uint64
 }
 
 func newRootView(genesis []hierarchy.Centroid) *rootView {
-	v := &rootView{roots: make(map[hierarchy.Key]hierarchy.Centroid, len(genesis))}
+	v := &rootView{
+		roots: make(map[hierarchy.Key]hierarchy.Centroid, len(genesis)),
+		prior: make(map[hierarchy.Key]uint64, len(genesis)),
+	}
 	for _, c := range genesis {
-		v.roots[hierarchy.DeriveKey(c.Vector, 1)] = c
+		key := hierarchy.DeriveKey(c.Vector, 1)
+		v.roots[key] = c
+		v.prior[key] = c.Count
 	}
 	return v
+}
+
+// indexedUnder reports whether content has been indexed under depth-1 vector
+// key as far as this view knows: it is not a genesis root (indexing created
+// it), or its count grew past the genesis count. Only an untouched genesis
+// root is legitimately an empty subtree.
+func (v *rootView) indexedUnder(key hierarchy.Key) bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	prior, genesis := v.prior[key]
+	return !genesis || v.roots[key].Count > prior
 }
 
 // merge stores c for key if it is unknown or newer, and reports whether it
