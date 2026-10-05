@@ -16,6 +16,7 @@ const (
 	ProtoDedupGet network.Protocol = "/filenest/dedup-get/1" // DedupGetRequest -> DedupGetResponse
 	ProtoDedupPut network.Protocol = "/filenest/dedup-put/1" // DedupPutRequest -> ack
 	ProtoRootView network.Protocol = "/filenest/rootview/1"  // RootViewRequest -> RootView
+	ProtoNode     network.Protocol = "/filenest/node/1"      // NodeGetRequest -> NodeGetResponse
 )
 
 // TopicRoots is the gossip topic carrying wire.v1 RootUpdate messages.

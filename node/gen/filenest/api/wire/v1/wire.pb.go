@@ -1006,6 +1006,163 @@ func (x *DedupPutRequest) GetRecord() *DedupRecord {
 	return nil
 }
 
+// Protocol /filenest/node/1: everything a peer holds for one node. A peer
+// that is asked about a node it holds no state for (because the node's
+// replica set changed when a peer left or restarted) pulls the node from the
+// other members of the replica set before answering: lazy re-replication.
+// Response: NodeGetResponse.
+type NodeGetRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *NodeRef               `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeGetRequest) Reset() {
+	*x = NodeGetRequest{}
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeGetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeGetRequest) ProtoMessage() {}
+
+func (x *NodeGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeGetRequest.ProtoReflect.Descriptor instead.
+func (*NodeGetRequest) Descriptor() ([]byte, []int) {
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *NodeGetRequest) GetRef() *NodeRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+type NodeGetResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unset when the peer holds no state for the node.
+	Snapshot      *NodeSnapshot `protobuf:"bytes,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeGetResponse) Reset() {
+	*x = NodeGetResponse{}
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeGetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeGetResponse) ProtoMessage() {}
+
+func (x *NodeGetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeGetResponse.ProtoReflect.Descriptor instead.
+func (*NodeGetResponse) Descriptor() ([]byte, []int) {
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *NodeGetResponse) GetSnapshot() *NodeSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+// NodeSnapshot is the complete state a replica holds for a node.
+type NodeSnapshot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Node  *NodeState             `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	// Routing node (depth < D): its children table.
+	Children []*NodeState `protobuf:"bytes,2,rep,name=children,proto3" json:"children,omitempty"`
+	// Leaf (depth = D): its entries.
+	Entries       []*Entry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeSnapshot) Reset() {
+	*x = NodeSnapshot{}
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeSnapshot) ProtoMessage() {}
+
+func (x *NodeSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeSnapshot.ProtoReflect.Descriptor instead.
+func (*NodeSnapshot) Descriptor() ([]byte, []int) {
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *NodeSnapshot) GetNode() *NodeState {
+	if x != nil {
+		return x.Node
+	}
+	return nil
+}
+
+func (x *NodeSnapshot) GetChildren() []*NodeState {
+	if x != nil {
+		return x.Children
+	}
+	return nil
+}
+
+func (x *NodeSnapshot) GetEntries() []*Entry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
 // Protocol /filenest/rootview/1. Response: RootView. Used by a joining peer
 // to obtain the current depth-1 view from any connected peer.
 type RootViewRequest struct {
@@ -1016,7 +1173,7 @@ type RootViewRequest struct {
 
 func (x *RootViewRequest) Reset() {
 	*x = RootViewRequest{}
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[15]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1028,7 +1185,7 @@ func (x *RootViewRequest) String() string {
 func (*RootViewRequest) ProtoMessage() {}
 
 func (x *RootViewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[15]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1041,7 +1198,7 @@ func (x *RootViewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RootViewRequest.ProtoReflect.Descriptor instead.
 func (*RootViewRequest) Descriptor() ([]byte, []int) {
-	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{15}
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{18}
 }
 
 type RootView struct {
@@ -1053,7 +1210,7 @@ type RootView struct {
 
 func (x *RootView) Reset() {
 	*x = RootView{}
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[16]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1065,7 +1222,7 @@ func (x *RootView) String() string {
 func (*RootView) ProtoMessage() {}
 
 func (x *RootView) ProtoReflect() protoreflect.Message {
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[16]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1078,7 +1235,7 @@ func (x *RootView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RootView.ProtoReflect.Descriptor instead.
 func (*RootView) Descriptor() ([]byte, []int) {
-	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{16}
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RootView) GetRoots() []*NodeState {
@@ -1099,7 +1256,7 @@ type RootUpdate struct {
 
 func (x *RootUpdate) Reset() {
 	*x = RootUpdate{}
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[17]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1268,7 @@ func (x *RootUpdate) String() string {
 func (*RootUpdate) ProtoMessage() {}
 
 func (x *RootUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[17]
+	mi := &file_filenest_api_wire_v1_wire_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1281,7 @@ func (x *RootUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RootUpdate.ProtoReflect.Descriptor instead.
 func (*RootUpdate) Descriptor() ([]byte, []int) {
-	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{17}
+	return file_filenest_api_wire_v1_wire_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RootUpdate) GetRoot() *NodeState {
@@ -1199,7 +1356,15 @@ const file_filenest_api_wire_v1_wire_proto_rawDesc = "" +
 	"\x10DedupGetResponse\x129\n" +
 	"\x06record\x18\x01 \x01(\v2!.filenest.api.wire.v1.DedupRecordR\x06record\"L\n" +
 	"\x0fDedupPutRequest\x129\n" +
-	"\x06record\x18\x01 \x01(\v2!.filenest.api.wire.v1.DedupRecordR\x06record\"\x11\n" +
+	"\x06record\x18\x01 \x01(\v2!.filenest.api.wire.v1.DedupRecordR\x06record\"A\n" +
+	"\x0eNodeGetRequest\x12/\n" +
+	"\x03ref\x18\x01 \x01(\v2\x1d.filenest.api.wire.v1.NodeRefR\x03ref\"Q\n" +
+	"\x0fNodeGetResponse\x12>\n" +
+	"\bsnapshot\x18\x01 \x01(\v2\".filenest.api.wire.v1.NodeSnapshotR\bsnapshot\"\xb7\x01\n" +
+	"\fNodeSnapshot\x123\n" +
+	"\x04node\x18\x01 \x01(\v2\x1f.filenest.api.wire.v1.NodeStateR\x04node\x12;\n" +
+	"\bchildren\x18\x02 \x03(\v2\x1f.filenest.api.wire.v1.NodeStateR\bchildren\x125\n" +
+	"\aentries\x18\x03 \x03(\v2\x1b.filenest.api.wire.v1.EntryR\aentries\"\x11\n" +
 	"\x0fRootViewRequest\"A\n" +
 	"\bRootView\x125\n" +
 	"\x05roots\x18\x01 \x03(\v2\x1f.filenest.api.wire.v1.NodeStateR\x05roots\"A\n" +
@@ -1220,7 +1385,7 @@ func file_filenest_api_wire_v1_wire_proto_rawDescGZIP() []byte {
 	return file_filenest_api_wire_v1_wire_proto_rawDescData
 }
 
-var file_filenest_api_wire_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_filenest_api_wire_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_filenest_api_wire_v1_wire_proto_goTypes = []any{
 	(*NodeRef)(nil),          // 0: filenest.api.wire.v1.NodeRef
 	(*Centroid)(nil),         // 1: filenest.api.wire.v1.Centroid
@@ -1237,9 +1402,12 @@ var file_filenest_api_wire_v1_wire_proto_goTypes = []any{
 	(*DedupGetRequest)(nil),  // 12: filenest.api.wire.v1.DedupGetRequest
 	(*DedupGetResponse)(nil), // 13: filenest.api.wire.v1.DedupGetResponse
 	(*DedupPutRequest)(nil),  // 14: filenest.api.wire.v1.DedupPutRequest
-	(*RootViewRequest)(nil),  // 15: filenest.api.wire.v1.RootViewRequest
-	(*RootView)(nil),         // 16: filenest.api.wire.v1.RootView
-	(*RootUpdate)(nil),       // 17: filenest.api.wire.v1.RootUpdate
+	(*NodeGetRequest)(nil),   // 15: filenest.api.wire.v1.NodeGetRequest
+	(*NodeGetResponse)(nil),  // 16: filenest.api.wire.v1.NodeGetResponse
+	(*NodeSnapshot)(nil),     // 17: filenest.api.wire.v1.NodeSnapshot
+	(*RootViewRequest)(nil),  // 18: filenest.api.wire.v1.RootViewRequest
+	(*RootView)(nil),         // 19: filenest.api.wire.v1.RootView
+	(*RootUpdate)(nil),       // 20: filenest.api.wire.v1.RootUpdate
 }
 var file_filenest_api_wire_v1_wire_proto_depIdxs = []int32{
 	0,  // 0: filenest.api.wire.v1.NodeState.ref:type_name -> filenest.api.wire.v1.NodeRef
@@ -1255,13 +1423,18 @@ var file_filenest_api_wire_v1_wire_proto_depIdxs = []int32{
 	0,  // 10: filenest.api.wire.v1.DedupRecord.leaf:type_name -> filenest.api.wire.v1.NodeRef
 	11, // 11: filenest.api.wire.v1.DedupGetResponse.record:type_name -> filenest.api.wire.v1.DedupRecord
 	11, // 12: filenest.api.wire.v1.DedupPutRequest.record:type_name -> filenest.api.wire.v1.DedupRecord
-	2,  // 13: filenest.api.wire.v1.RootView.roots:type_name -> filenest.api.wire.v1.NodeState
-	2,  // 14: filenest.api.wire.v1.RootUpdate.root:type_name -> filenest.api.wire.v1.NodeState
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	0,  // 13: filenest.api.wire.v1.NodeGetRequest.ref:type_name -> filenest.api.wire.v1.NodeRef
+	17, // 14: filenest.api.wire.v1.NodeGetResponse.snapshot:type_name -> filenest.api.wire.v1.NodeSnapshot
+	2,  // 15: filenest.api.wire.v1.NodeSnapshot.node:type_name -> filenest.api.wire.v1.NodeState
+	2,  // 16: filenest.api.wire.v1.NodeSnapshot.children:type_name -> filenest.api.wire.v1.NodeState
+	3,  // 17: filenest.api.wire.v1.NodeSnapshot.entries:type_name -> filenest.api.wire.v1.Entry
+	2,  // 18: filenest.api.wire.v1.RootView.roots:type_name -> filenest.api.wire.v1.NodeState
+	2,  // 19: filenest.api.wire.v1.RootUpdate.root:type_name -> filenest.api.wire.v1.NodeState
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_filenest_api_wire_v1_wire_proto_init() }
@@ -1279,7 +1452,7 @@ func file_filenest_api_wire_v1_wire_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_filenest_api_wire_v1_wire_proto_rawDesc), len(file_filenest_api_wire_v1_wire_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

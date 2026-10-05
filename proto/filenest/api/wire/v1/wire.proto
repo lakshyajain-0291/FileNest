@@ -162,6 +162,29 @@ message DedupPutRequest {
   DedupRecord record = 1;
 }
 
+// Protocol /filenest/node/1: everything a peer holds for one node. A peer
+// that is asked about a node it holds no state for (because the node's
+// replica set changed when a peer left or restarted) pulls the node from the
+// other members of the replica set before answering: lazy re-replication.
+// Response: NodeGetResponse.
+message NodeGetRequest {
+  NodeRef ref = 1;
+}
+
+message NodeGetResponse {
+  // Unset when the peer holds no state for the node.
+  NodeSnapshot snapshot = 1;
+}
+
+// NodeSnapshot is the complete state a replica holds for a node.
+message NodeSnapshot {
+  NodeState node = 1;
+  // Routing node (depth < D): its children table.
+  repeated NodeState children = 2;
+  // Leaf (depth = D): its entries.
+  repeated Entry entries = 3;
+}
+
 // Protocol /filenest/rootview/1. Response: RootView. Used by a joining peer
 // to obtain the current depth-1 view from any connected peer.
 message RootViewRequest {}
