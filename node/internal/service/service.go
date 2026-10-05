@@ -14,14 +14,27 @@
 package service
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
+
+	gocid "github.com/ipfs/go-cid"
 
 	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
+	"github.com/lakshyajain-0291/FileNest/node/internal/service/embedding"
+	"github.com/lakshyajain-0291/FileNest/node/internal/service/extract"
+	"github.com/lakshyajain-0291/FileNest/node/internal/service/storage"
 )
 
 // Errors returned by API methods; HTTP and CLI map them to statuses.
@@ -193,40 +206,418 @@ type Config struct {
 	Logger      *slog.Logger
 }
 
-// Service implements API. CONTRACT STUB: workstream U1 replaces the fields
-// and bodies; the constructor, Close and the API method set are frozen.
-type Service struct{}
+// Timeouts and sizes of the service's operations.
+const (
+	// defaultMaxFileSize is Config.MaxFileSize when unset.
+	defaultMaxFileSize = 64 << 20
+	// lookupTimeout bounds IPFS's search for content before it delivers
+	// the first byte; content not found by then is reported as not found
+	// (IPFS would otherwise search for missing content forever).
+	lookupTimeout = 20 * time.Second
+	// addTimeout bounds storing, deduplicating, embedding and indexing one
+	// file; reading it is bounded by the caller. Embedding a long text on
+	// an embedding service without a GPU takes the longest.
+	addTimeout = 2 * time.Minute
+	// searchTimeout bounds a search whose caller set no deadline; the
+	// matches received by then are returned with Complete false.
+	searchTimeout = 10 * time.Second
+	// previewTimeout bounds a Preview; previewBytes is how much of the
+	// file it reads for the snippet.
+	previewTimeout = 30 * time.Second
+	previewBytes   = 64 << 10
+	// sniffLen is how many bytes media type sniffing looks at.
+	sniffLen = 512
+	// probeTimeout bounds a dependency health check.
+	probeTimeout = 3 * time.Second
+)
+
+// contentStore is the content-addressed store (*storage.Client). Cat and
+// Size report content that cannot be found with errors wrapping
+// storage.ErrNotFound.
+type contentStore interface {
+	Add(ctx context.Context, content io.Reader) (string, error)
+	Cat(ctx context.Context, cid string, limit int64) (io.ReadCloser, error)
+	Size(ctx context.Context, cid string) (int64, error)
+	Health(ctx context.Context) error
+}
+
+// textEmbedder is the embedding service (*embedding.Client).
+type textEmbedder interface {
+	EmbedDocument(ctx context.Context, text string) (hierarchy.Vector, error)
+	EmbedQuery(ctx context.Context, text string) (hierarchy.Vector, error)
+	ModelInfo(ctx context.Context) (embedding.ModelInfo, error)
+}
+
+// Service implements API over an overlay node, IPFS and the embedding
+// service. It is safe for concurrent use.
+type Service struct {
+	node        Node
+	store       contentStore
+	embedder    textEmbedder
+	library     *library
+	peers       func() []string
+	addresses   func() []string
+	network     string
+	threshold   float64
+	maxFileSize int64
+	version     string
+	log         *slog.Logger
+	close       func() error
+
+	// modelVerified records that the embedding service was found to serve
+	// the network's model, so Add and Search do not ask every time. A
+	// failed embedding call clears it: the service may have been restarted
+	// with another model.
+	modelVerified atomic.Bool
+}
 
 var _ API = (*Service)(nil)
-
-var errNotImplemented = errors.New("service: not implemented")
 
 // New connects to the embedding service and IPFS described by cfg (it does
 // not fail if they are unreachable yet: Status reports their health) and
 // loads the library.
-func New(ctx context.Context, cfg Config) (*Service, error) { return nil, errNotImplemented }
+func New(ctx context.Context, cfg Config) (*Service, error) {
+	if cfg.IPFSAPI == "" || cfg.Embedder == "" {
+		return nil, errors.New("service: the IPFS API URL and the embedding service address are required")
+	}
+	emb, err := embedding.Dial(cfg.Embedder)
+	if err != nil {
+		return nil, fmt.Errorf("service: %w", err)
+	}
+	store := storage.New(cfg.IPFSAPI, lookupTimeout)
+	s, err := newService(cfg, store, emb)
+	if err != nil {
+		emb.Close()
+		return nil, err
+	}
+	s.close = func() error {
+		store.Close()
+		return emb.Close()
+	}
+	return s, nil
+}
+
+// newService is New with the store and the embedder supplied (tests supply
+// fakes).
+func newService(cfg Config, store contentStore, emb textEmbedder) (*Service, error) {
+	switch {
+	case cfg.Node == nil:
+		return nil, errors.New("service: no overlay node")
+	case cfg.LibraryPath == "":
+		return nil, errors.New("service: no library path")
+	case !(cfg.DefaultThreshold >= -1 && cfg.DefaultThreshold <= 1):
+		return nil, fmt.Errorf("service: default threshold %v outside [-1, 1]", cfg.DefaultThreshold)
+	case cfg.MaxFileSize < 0:
+		return nil, fmt.Errorf("service: negative maximum file size %d", cfg.MaxFileSize)
+	}
+	lib, err := openLibrary(cfg.LibraryPath)
+	if err != nil {
+		return nil, fmt.Errorf("service: %w", err)
+	}
+	return &Service{
+		node:        cfg.Node,
+		store:       store,
+		embedder:    emb,
+		library:     lib,
+		peers:       cfg.Peers,
+		addresses:   cfg.Addresses,
+		network:     cfg.NetworkName,
+		threshold:   cfg.DefaultThreshold,
+		maxFileSize: cmp.Or(cfg.MaxFileSize, defaultMaxFileSize),
+		version:     cfg.Version,
+		log:         cmp.Or(cfg.Logger, slog.Default()),
+	}, nil
+}
 
 // Close releases the connections.
-func (s *Service) Close() error { return nil }
+func (s *Service) Close() error {
+	if s.close == nil {
+		return nil
+	}
+	return s.close()
+}
 
+// Add implements API. The order makes each step happen only when needed:
+// the text is extracted first, so an unsupported file is never uploaded;
+// the content is then stored to obtain its CID; deduplication by CID comes
+// before embedding, so content already in the network costs neither an
+// inference nor an index insertion. Only files that were indexed or found
+// to be duplicates enter the library.
 func (s *Service) Add(ctx context.Context, name string, content io.Reader) AddResult {
-	return AddResult{Name: name, Status: Failed, Error: errNotImplemented.Error()}
+	res := AddResult{Name: name, Status: Failed}
+	data, err := io.ReadAll(io.LimitReader(content, s.maxFileSize+1))
+	if err != nil {
+		return s.failed(res, fmt.Errorf("reading the file: %w", err))
+	}
+	if int64(len(data)) > s.maxFileSize {
+		return s.failed(res, fmt.Errorf("file is larger than %s", mebibytes(s.maxFileSize)))
+	}
+	res.Size = int64(len(data))
+	text, err := extract.Text(name, data)
+	if err != nil {
+		return s.failed(res, err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, addTimeout)
+	defer cancel()
+	if err := s.requireModel(ctx); err != nil {
+		return s.failed(res, err)
+	}
+	cid, err := s.store.Add(ctx, bytes.NewReader(data))
+	if err != nil {
+		return s.failed(res, fmt.Errorf("storing the file in IPFS: %w", err))
+	}
+	res.CID = cid
+	duplicate, err := s.node.Deduplicate(ctx, cid)
+	if err != nil {
+		return s.failed(res, fmt.Errorf("checking the network for this content: %w", err))
+	}
+	res.Status = Duplicate
+	if !duplicate {
+		e, err := s.embedder.EmbedDocument(ctx, text)
+		if err != nil {
+			s.modelVerified.Store(false)
+			return s.failed(res, fmt.Errorf("embedding the text: %w", err))
+		}
+		if _, err := s.node.Index(ctx, cid, e); err != nil {
+			return s.failed(res, fmt.Errorf("indexing in the network: %w", err))
+		}
+		res.Status = Indexed
+	}
+
+	entry := LibraryEntry{Name: name, CID: cid, Size: res.Size, Status: res.Status, AddedAt: time.Now().UTC()}
+	if err := s.library.put(entry); err != nil {
+		// The file is in the network; only this node's record of it is
+		// incomplete, which does not make the add fail.
+		s.log.Error("recording an added file", "name", name, "cid", cid, "err", err)
+	}
+	return res
 }
 
-func (s *Service) Library(ctx context.Context) ([]LibraryEntry, error) {
-	return nil, errNotImplemented
+// failed completes a failed AddResult with err as the message for people.
+func (s *Service) failed(res AddResult, err error) AddResult {
+	s.log.Warn("adding a file failed", "name", res.Name, "cid", res.CID, "err", err)
+	res.Status = Failed
+	res.Error = err.Error()
+	return res
 }
 
+// Library implements API.
+func (s *Service) Library(context.Context) ([]LibraryEntry, error) {
+	return s.library.list(), nil
+}
+
+// Search implements API.
 func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResult, error) {
-	return SearchResult{}, errNotImplemented
+	start := time.Now()
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		return SearchResult{}, fmt.Errorf("%w: empty query", ErrInvalid)
+	}
+	threshold := s.threshold
+	if req.Threshold != nil {
+		threshold = *req.Threshold
+	}
+	if !(threshold >= -1 && threshold <= 1) {
+		return SearchResult{}, fmt.Errorf("%w: threshold %v outside [-1, 1]", ErrInvalid, threshold)
+	}
+	if req.Limit < 0 {
+		return SearchResult{}, fmt.Errorf("%w: negative limit %d", ErrInvalid, req.Limit)
+	}
+	if err := s.requireModel(ctx); err != nil {
+		return SearchResult{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	e, err := s.embedder.EmbedQuery(ctx, text)
+	if err != nil {
+		s.modelVerified.Store(false)
+		return SearchResult{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+
+	searchCtx := ctx
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		searchCtx, cancel = context.WithTimeout(ctx, searchTimeout)
+		defer cancel()
+	}
+	r, err := s.node.Search(searchCtx, overlay.Query{Embedding: e, Threshold: &threshold, Limit: req.Limit})
+	if err != nil {
+		return SearchResult{}, fmt.Errorf("%w: searching the network: %w", ErrUnavailable, err)
+	}
+	hits := make([]Hit, 0, len(r.Matches))
+	for _, m := range r.Matches {
+		origins := make([]string, len(m.Origins))
+		for i, p := range m.Origins {
+			origins[i] = string(p)
+		}
+		hits = append(hits, Hit{CID: m.CID, Similarity: m.Similarity, Origins: origins, Name: s.library.name(m.CID)})
+	}
+	return SearchResult{
+		Query:     text,
+		Threshold: threshold,
+		Complete:  r.Complete,
+		Hits:      hits,
+		Took:      time.Since(start),
+	}, nil
 }
 
+// Preview implements API. The snippet comes from the first previewBytes of
+// the file; a file that is not text has an empty snippet.
 func (s *Service) Preview(ctx context.Context, cid string) (Preview, error) {
-	return Preview{}, errNotImplemented
+	if err := validateCID(cid); err != nil {
+		return Preview{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
+	defer cancel()
+	size, err := s.store.Size(ctx, cid)
+	if err != nil {
+		return Preview{}, storeError(err)
+	}
+	body, err := s.store.Cat(ctx, cid, previewBytes)
+	if err != nil {
+		return Preview{}, storeError(err)
+	}
+	defer body.Close()
+	prefix, err := io.ReadAll(body)
+	if err != nil {
+		return Preview{}, storeError(err)
+	}
+	name := s.library.name(cid)
+	mediaType := extract.MediaType(name, prefix)
+	return Preview{
+		CID:       cid,
+		Name:      name,
+		Size:      size,
+		MediaType: mediaType,
+		Snippet:   extract.Snippet(mediaType, prefix),
+	}, nil
 }
 
+// Open implements API. Without a known name the media type is sniffed from
+// the first bytes.
 func (s *Service) Open(ctx context.Context, cid string) (Content, error) {
-	return Content{}, errNotImplemented
+	if err := validateCID(cid); err != nil {
+		return Content{}, err
+	}
+	size, err := s.store.Size(ctx, cid)
+	if err != nil {
+		return Content{}, storeError(err)
+	}
+	body, err := s.store.Cat(ctx, cid, 0)
+	if err != nil {
+		return Content{}, storeError(err)
+	}
+	buffered := bufio.NewReaderSize(body, sniffLen)
+	// A failed Peek leaves its error to the caller's first Read.
+	head, _ := buffered.Peek(sniffLen)
+	name := s.library.name(cid)
+	return Content{
+		Body: struct {
+			io.Reader
+			io.Closer
+		}{buffered, body},
+		Name:      name,
+		Size:      size,
+		MediaType: extract.MediaType(name, head),
+	}, nil
 }
 
-func (s *Service) Status(ctx context.Context) (Status, error) { return Status{}, errNotImplemented }
+// Status implements API. The dependencies are probed concurrently, each
+// for at most probeTimeout.
+func (s *Service) Status(ctx context.Context) (Status, error) {
+	var embedderHealth, ipfsHealth Health
+	var wg sync.WaitGroup
+	wg.Go(func() { embedderHealth, _ = s.checkModel(ctx) })
+	wg.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		ipfsHealth = Healthy
+		if err := s.store.Health(ctx); err != nil {
+			ipfsHealth = Unavailable
+		}
+	})
+	wg.Wait()
+
+	st := s.node.Status()
+	return Status{
+		Version:          s.version,
+		PeerID:           string(st.PeerID),
+		Network:          s.network,
+		Addresses:        call(s.addresses),
+		ConnectedPeers:   st.ConnectedPeers,
+		Peers:            call(s.peers),
+		Model:            st.Parameters.Model,
+		Dimension:        st.Parameters.Dimension,
+		MaxDepth:         len(st.Parameters.Alpha),
+		Replication:      st.Parameters.Replication,
+		DefaultThreshold: s.threshold,
+		RootVectors:      st.RootVectors,
+		HostedNodes:      st.HostedNodes,
+		HostedEntries:    st.HostedEntries,
+		LibraryFiles:     s.library.count(),
+		Embedder:         embedderHealth,
+		IPFS:             ipfsHealth,
+	}, nil
+}
+
+// requireModel returns nil if the embedding service serves the network's
+// model and dimension. Embeddings of another model live in another vector
+// space: indexing or searching with them would file content in the wrong
+// regions and return meaningless matches, so refusing is the only safe
+// outcome.
+func (s *Service) requireModel(ctx context.Context) error {
+	if s.modelVerified.Load() {
+		return nil
+	}
+	_, err := s.checkModel(ctx)
+	return err
+}
+
+// checkModel asks the embedding service which model it serves, compares it
+// with the network's (from genesis, via the overlay's parameters) and
+// records the outcome for requireModel.
+func (s *Service) checkModel(ctx context.Context) (Health, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	info, err := s.embedder.ModelInfo(ctx)
+	if err != nil {
+		s.modelVerified.Store(false)
+		return Unavailable, err
+	}
+	p := s.node.Status().Parameters
+	if info.Model != p.Model || info.Dimension != p.Dimension {
+		s.modelVerified.Store(false)
+		return WrongModel, fmt.Errorf("the embedding service serves %s (%d dimensions) but the network uses %s (%d dimensions)",
+			info.Model, info.Dimension, p.Model, p.Dimension)
+	}
+	s.modelVerified.Store(true)
+	return Healthy, nil
+}
+
+// validateCID rejects a malformed CID before it reaches IPFS.
+func validateCID(cid string) error {
+	if _, err := gocid.Decode(cid); err != nil {
+		return fmt.Errorf("%w: malformed CID %q", ErrInvalid, cid)
+	}
+	return nil
+}
+
+// storeError maps an error of the content store to the API's errors.
+func storeError(err error) error {
+	if errors.Is(err, storage.ErrNotFound) {
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
+	return fmt.Errorf("%w: %w", ErrUnavailable, err)
+}
+
+// call returns f(), or nil if f is nil.
+func call(f func() []string) []string {
+	if f == nil {
+		return nil
+	}
+	return f()
+}
+
+// mebibytes formats n bytes for people, e.g. "64 MiB".
+func mebibytes(n int64) string {
+	return strconv.FormatFloat(float64(n)/(1<<20), 'f', -1, 64) + " MiB"
+}
