@@ -73,41 +73,57 @@ func (n *Node) pull(ctx context.Context, r ref) {
 	}
 }
 
-// fetchNode asks every other member of r's replica set, concurrently, for
-// its state of r and merges each snapshot received. The pull is bounded by
-// half of tau: a peer pulls while serving an INDEX or SYNC whose sender
-// waits tau for the acknowledgment, so the pull must leave time to apply
-// the request and answer.
+// pullMargin widens the set of peers a pull asks beyond the replica set:
+// a peer that joins (or restarts into) a replica set pushes its last member
+// out of it, and that former member still holds the node.
+const pullMargin = 2
+
+// fetchNode asks the peers closest to r other than itself (the replica set
+// and pullMargin more), concurrently, for their state of r and merges each
+// snapshot received. Finding the peers is bounded only by ctx, because a
+// replica-set lookup can be slow on a cold cache; the requests are bounded
+// by half of tau, because a peer pulls while serving an INDEX or SYNC whose
+// sender waits tau for the acknowledgment, so the pull must leave time to
+// apply the request and answer.
 func (n *Node) fetchNode(ctx context.Context, r ref) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, n.cfg.AckTimeout/2)
-	defer cancel()
 	payload, err := proto.Marshal(&wirev1.NodeGetRequest{Ref: wireRef(r)})
 	if err != nil {
 		n.log.Warn("overlay: encode node request", "node", r.key, "err", err)
 		return
 	}
+	peers, err := n.net.ClosestPeers(ctx, r.key[:], n.cfg.Replication+pullMargin)
 	var (
 		mu   sync.Mutex
+		wg   sync.WaitGroup
 		from int
 	)
-	err = n.replicas.each(ctx, r.key[:], n.net.Self(), ProtoNode, payload, func(to network.PeerID, resp []byte, err error) {
-		if err != nil {
-			return
+	rctx, cancel := context.WithTimeout(ctx, n.cfg.AckTimeout/2)
+	defer cancel()
+	for _, to := range peers {
+		if to == n.net.Self() {
+			continue
 		}
-		rs, found, err := n.codec.nodeGetResponse(resp, r)
-		if err == nil && found {
-			err = n.store.merge(rs)
-			if err == nil {
-				mu.Lock()
-				from++
-				mu.Unlock()
+		wg.Go(func() {
+			resp, err := n.net.Request(rctx, to, ProtoNode, payload)
+			if err != nil {
+				return
 			}
-		}
-		if err != nil {
-			n.log.Debug("overlay: pull node", "node", r.key, "from", to, "err", err)
-		}
-	})
+			rs, found, err := n.codec.nodeGetResponse(resp, r)
+			if err == nil && found {
+				err = n.store.merge(rs)
+				if err == nil {
+					mu.Lock()
+					from++
+					mu.Unlock()
+				}
+			}
+			if err != nil {
+				n.log.Debug("overlay: pull node", "node", r.key, "from", to, "err", err)
+			}
+		})
+	}
+	wg.Wait()
 	if err != nil {
 		n.log.Debug("overlay: pull node", "node", r.key, "err", err)
 	}
