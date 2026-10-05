@@ -566,6 +566,8 @@ def run_scenario(
     ctx = RunContext(cluster, clients, writer, clock, GroundTruth(), injector.down)
     parameters: dict[str, Any] = {
         "topology": str(topology.path),
+        "bootstrap": [p.name for p in topology.peers if p.bootstrap],
+        "relays": [p.name for p in topology.peers if p.relay_service],
         "genesis_file": str(topology.genesis),
         "documents": len(dataset.documents),
         "queries": len(dataset.queries),
