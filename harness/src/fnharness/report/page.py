@@ -171,9 +171,13 @@ def block(anchor: str, title: str, note: str, body: str) -> str:
 
 def topology(reports: Sequence[RunReport]) -> str:
     """Machines and peers of the first run, with bootstrap and relay peers
-    when the run's parameters list them (``bootstrap``, ``relays``)."""
+    from the first run whose parameters list them (``bootstrap``,
+    ``relays``; runs recorded before those parameters existed lack them)."""
     m = reports[0].manifest
-    params = m.parameters
+    params = next(
+        (r.manifest.parameters for r in reports if "bootstrap" in r.manifest.parameters),
+        m.parameters,
+    )
     roles = {
         "B": set(params.get("bootstrap") or []),
         "R": set(params.get("relays") or []),

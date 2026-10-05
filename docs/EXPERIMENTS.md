@@ -31,7 +31,7 @@ complete but is not — the failure that matters most.
 | 2 | v1 S2–S7 | silent misses in every fault scenario (S2 111 of 764; S5 recall 0.75 after recovery; k_r = 3 *worse* than k_r = 1) | after a crash or restart the DHT names a new replica-set member without state, which answered as an empty subtree | lazy re-replication: a peer pulls a node from the other replicas before acting on a node it does not hold (`ff80a20`, `d0c6f06`) |
 | 3 | v2 S2 | one silent miss | the pull's replica-set lookup ran inside its 1 s request budget on a cold cache | lookup outside the budget; ask k_r + 2 peers (`fc663b9`) |
 | 4 | v2 S7 k_r = 1 | 629 silent misses | a subtree lost with all its replicas looked empty | a node no replica holds is a failed branch unless it is an untouched genesis root (`c7fbc75`) |
-| 5 | final S2/S4 | searches incomplete at the deadline, 144 / 825 "credit exceeds the outstanding" | a late acknowledgment made the sender retry, two replicas evaluated one node, the client rejected the duplicate credit and discarded genuine RESULTs with it | RESULTs name the evaluated node; duplicates are ignored (`db8201e`) |
+| 5 | v3 S2/S4 | searches incomplete at the deadline, 144 / 825 "credit exceeds the outstanding" | a late acknowledgment made the sender retry, two replicas evaluated one node, the client rejected the duplicate credit and discarded genuine RESULTs with it | RESULTs name the evaluated node; duplicates are ignored (`db8201e`) |
 | H | v3 (aborted) | runs broken mid-way | the laptop's network reset the SSH tunnel and SSH commands | harness retries SSH, reopens the tunnel (`2face78`) |
 
 Each fix has a regression test that fails without it (memnet for the
@@ -43,9 +43,9 @@ v4 shows it introduces no regression.
 
 Same seed, same data, same faults in every campaign; only the code changed.
 Search latencies vary with the campus network (the final campaign ran during
-a slower period; S0 has no faults and still moved).
+a slower period; S0 has no faults and still moved). Campaign v3 is the "final" one; an earlier attempt, broken by network resets (fix H), is kept apart as `runs/v3-aborted`.
 
-| Scenario | v1 (original) | v2 (fixes 1–2) | final (fixes 1–4) | v4 (fixes 1–5) |
+| Scenario | v1 (original) | v2 (fixes 1–2) | v3 (fixes 1–4) | v4 (fixes 1–5) |
 |---|---|---|---|---|
 | S0 baseline | 100% exact, p50 3.9 s | 100%, p50 0.29 s | 100%, p50 0.42 s | — |
 | S1 dedup | 100%; 200/200 duplicates | 100%; 200/200 | — | — |
