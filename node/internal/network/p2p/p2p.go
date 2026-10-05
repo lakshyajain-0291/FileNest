@@ -10,7 +10,9 @@
 // never met) because missing addresses are looked up in the DHT.
 //
 // Hosts that cannot be dialled directly reach the network through circuit
-// relays (Config.Relays, Config.RelayService; see relay.go).
+// relays (Config.Relays, Config.RelayService; see relay.go). Hosts on one
+// local network can also find each other over mDNS (Config.MDNSService; see
+// mdns.go).
 package p2p
 
 import (
@@ -31,6 +33,7 @@ import (
 	lpnet "github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
+	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	routedhost "github.com/libp2p/go-libp2p/p2p/host/routed"
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
@@ -103,6 +106,7 @@ type Host struct {
 
 	relay        *relayv2.Relay // with Config.RelayService
 	reservations *reservations  // with Config.Relays
+	mdns         mdns.Service   // with Config.MDNSService
 	lookups      *lookupCache   // answers ClosestPeers
 
 	// ctx is cancelled by Close; it bounds pub/sub, every handler
@@ -242,6 +246,15 @@ func start(ctx context.Context, cfg Config, extra ...libp2p.Option) (*Host, erro
 	h.ps, err = pubsub.NewGossipSub(hctx, h.host, pubsub.WithMaxMessageSize(network.MaxMessageSize+pubsubEnvelope))
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("p2p: start pub/sub: %w", err), h.Close())
+	}
+	if cfg.MDNSService != "" {
+		// mDNS only adds peers on the local network to those reached
+		// through bootstrap peers and relays: a host whose network has no
+		// usable multicast interface still works, so a failure is logged
+		// rather than returned.
+		if h.mdns, err = startMDNS(hctx, h.host, cfg.MDNSService, log); err != nil {
+			log.Warn("p2p: mDNS discovery unavailable", "err", err)
+		}
 	}
 	if len(relays) > 0 {
 		h.reservations, err = startReservations(hctx, basic, relays, log)
@@ -403,6 +416,9 @@ func (h *Host) Close() error {
 
 	h.cancel()
 	var errs []error
+	if h.mdns != nil {
+		errs = append(errs, h.mdns.Close())
+	}
 	if h.relay != nil {
 		errs = append(errs, h.relay.Close())
 	}

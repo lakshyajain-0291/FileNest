@@ -1,0 +1,43 @@
+# systemd unit for a FileNest server node: a full peer that other machines
+# can dial directly, relays connections for laptops behind firewalls, and
+# serves the web UI and HTTP API to thin clients (with an access token).
+#
+# Installation and use: README.md in this directory.
+#
+# Placeholders:
+#   CHANGE-ME                this server's IP address on the network the other
+#                            nodes use, e.g. 192.0.2.10 (FILENEST_PUBLIC_IP).
+#   /usr/local/bin/filenest  where the filenest executable is installed.
+# The node's home (network bundle, identity, IPFS, index, logs) is
+# /var/lib/filenest, owned by the dedicated user filenest.
+
+[Unit]
+Description=FileNest node
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=filenest
+Group=filenest
+Environment=FILENEST_PUBLIC_IP=CHANGE-ME
+Environment=FILENEST_HOME=/var/lib/filenest
+StateDirectory=filenest
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/filenest start --headless --public ${FILENEST_PUBLIC_IP} --relay-service --serve-lan
+Restart=on-failure
+RestartSec=10
+# On SIGTERM filenest stops the web server, the peer and IPFS in turn; IPFS
+# alone may take up to 30 s.
+TimeoutStopSec=90
+LimitNOFILE=65536
+
+# The node only writes to its home.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/filenest
+
+[Install]
+WantedBy=multi-user.target
