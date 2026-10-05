@@ -40,6 +40,12 @@ func isString(pattern string) func(any) bool {
 	}
 }
 
+// isParent accepts the parent of a query.forward: a key, or empty at the
+// client.
+func isParent(v any) bool {
+	return v == "" || isKey(v)
+}
+
 func isBool(v any) bool {
 	_, ok := v.(bool)
 	return ok
@@ -83,7 +89,7 @@ var traceEvents = map[string]map[string]func(any) bool{
 
 	"query.begin":   {"query": isQuery, "explored": isCount, "total": isCount, "radius": isRadius},
 	"query.eval":    {"query": isQuery, "node": isKey, "depth": isCount, "client": isText, "hosted": isBool, "explored": isCount, "total": isCount, "matches": isCount},
-	"query.forward": {"query": isQuery, "node": isKey, "depth": isCount, "to": isAnyStr, "attempts": isCount, "ok": isBool},
+	"query.forward": {"query": isQuery, "parent": isParent, "node": isKey, "depth": isCount, "to": isAnyStr, "attempts": isCount, "ok": isBool},
 	"query.result":  {"query": isQuery, "from": isText, "matches": isCount, "credit": isCredit, "failed": isCount},
 	"query.done":    {"query": isQuery, "complete": isBool, "failed": isCount, "results": isCount, "ms": isMillis},
 
@@ -475,8 +481,19 @@ func (c *tracedCluster) searchTrace(recs []record, id, client string, res Search
 		peer, node string
 		depth      int
 	}
+	evaluated := make(map[hop]bool)
+	for _, e := range evals {
+		evaluated[hop{e.str("peer"), e.str("node"), e.num("depth")}] = true
+	}
 	pending := make(map[hop]int)
 	for _, f := range forwards {
+		if d := f.num("depth"); d == 1 {
+			if f.str("parent") != "" || f.str("peer") != client {
+				return fmt.Errorf("query %s: root forward %v; want it from the client with no parent", id, f)
+			}
+		} else if !evaluated[hop{f.str("peer"), f.str("parent"), d - 1}] {
+			return fmt.Errorf("query %s: forward %v names a parent its peer did not evaluate at depth %d", id, f, d-1)
+		}
 		if !f.flag("ok") || f.num("attempts") != 1 {
 			return fmt.Errorf("query %s: forward %v; want acknowledged at the first attempt", id, f)
 		}

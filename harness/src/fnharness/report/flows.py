@@ -1,13 +1,12 @@
 """Message flows reconstructed from traces: queries, insertions, failovers.
 
-The trace records which peer did what for which query or CID, but not every
-causal link: ``query.forward`` names the child it sent to, not the node it
-was evaluating. ``fanout_tree`` therefore links a forward at depth d from
-peer P to P's ``query.eval`` at depth d-1 for the same query, preferring the
-latest evaluation that has not yet forwarded all the children it explored.
-This is exact unless one peer evaluates two parents of the same query at
-the same moment, in which case children may be attached to the wrong one of
-the two (the shape of the tree and every count stay right).
+``fanout_tree`` links each ``query.forward`` to the evaluation it came from
+by the forward's ``parent`` attribute. Traces written before that attribute
+existed are linked by inference instead: a forward at depth d from peer P
+goes to P's ``query.eval`` at depth d-1 for the same query, preferring the
+latest evaluation that has not yet forwarded all the children it explored;
+that is exact unless one peer evaluates two parents of the same query at the
+same moment (the shape of the tree and every count stay right).
 
 Trees and paths are plain dicts with short keys, as embedded in the page.
 """
@@ -203,9 +202,12 @@ def fanout_tree(
     linked: set[int] = set()
     for f in (e for e in events if e.msg == "query.forward"):
         a, depth = f.attrs, int(f.attrs.get("depth", 0))
-        parent = (
-            root if depth == 1 and f.peer == client else _parent(slots[(f.peer, depth - 1)], f.t)
-        )
+        if depth == 1 and f.peer == client:
+            parent: dict[str, Any] | None = root
+        elif a.get("parent"):
+            parent = nodes.get((str(a["parent"]), depth - 1, f.peer))
+        else:
+            parent = _parent(slots[(f.peer, depth - 1)], f.t)
         if parent is None:
             continue
         to = str(a.get("to") or "")

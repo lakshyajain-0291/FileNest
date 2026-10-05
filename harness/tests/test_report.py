@@ -330,6 +330,31 @@ def test_fanout_links_forwards_to_the_evaluation_with_children_left() -> None:
     assert [x["k"] for x in first["c"]] == ["55555555"]
 
 
+def test_fanout_follows_the_parent_attribute() -> None:
+    q = {"query": "q3", "attempts": 1, "ok": True}
+    r1, r2, c1, c2 = ("1" * 64, "2" * 64, "3" * 64, "4" * 64)
+    events = [
+        ev(0.00, "L0", "query.begin", query="q3", explored=2, total=2, radius=0.6),
+        ev(0.01, "L0", "query.forward", **q, parent="", node=r1, depth=1, to="S1"),
+        ev(0.01, "L0", "query.forward", **q, parent="", node=r2, depth=1, to="S1"),
+        ev(
+            0.02, "S1", "query.eval", query="q3", node=r1, depth=1, hosted=True, explored=2, total=2
+        ),
+        ev(
+            0.03, "S1", "query.eval", query="q3", node=r2, depth=1, hosted=True, explored=0, total=1
+        ),
+        # Inference would give these to r2 (the latest evaluation); the
+        # parent attribute says both come from r1.
+        ev(0.04, "S1", "query.forward", **q, parent=r1, node=c1, depth=2, to="S2"),
+        ev(0.04, "S1", "query.forward", **q, parent=r1, node=c2, depth=2, to="S3"),
+    ]
+    tree = flows.fanout_tree(events, [])
+    assert tree is not None
+    first, second = tree["c"]
+    assert [x["k"] for x in first["c"]] == ["33333333", "44444444"]
+    assert second["c"] == []
+
+
 def test_query_cost_and_visit_table() -> None:
     cost = flows.query_cost(_query_events())
     assert (cost.evals, cost.sends, cost.unreachable, cost.results) == (4, 8, 1, 2)

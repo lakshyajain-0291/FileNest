@@ -101,6 +101,12 @@ func (n *Node) searchParameters(q Query) (beta float64, shrink []float64, err er
 func (n *Node) forward(ctx context.Context, b branch, d int, active []hierarchy.Candidate) (share *big.Rat, failed int) {
 	share = split(b.credit, len(active))
 	b.credit = share
+	// b still names the node being evaluated (none at the client, d = 1);
+	// traces record it so a query's fan-out tree can be rebuilt exactly.
+	parent := ""
+	if d > 1 {
+		parent = b.target.key.String()
+	}
 	var (
 		wg   sync.WaitGroup
 		mu   sync.Mutex
@@ -115,8 +121,8 @@ func (n *Node) forward(ctx context.Context, b branch, d int, active []hierarchy.
 				del, err = n.replicas.read(ctx, c.Key[:], ProtoQuery, payload)
 			}
 			if n.trace != nil {
-				n.trace.Info("query.forward", "query", b.id.String(), "node", c.Key.String(), "depth", d,
-					"to", string(del.to), "attempts", del.attempts, "ok", err == nil)
+				n.trace.Info("query.forward", "query", b.id.String(), "parent", parent, "node", c.Key.String(),
+					"depth", d, "to", string(del.to), "attempts", del.attempts, "ok", err == nil)
 			}
 			if err != nil {
 				n.log.Debug("overlay: forward query", "node", c.Key, "err", err)
