@@ -73,6 +73,14 @@ used by overlay tests and for simulating many logical peers on one machine
 (§1: "multiple logical peer instances may be executed on a single physical
 device"). Both pass the same conformance suite.
 
+Peers that cannot be dialled directly (behind a firewall or NAT) join
+through circuit relays (`-relay`): they hold a reservation on peers running
+`-relay-service` and advertise `…/p2p/<relay>/p2p-circuit` addresses, so
+every protocol, the DHT and GossipSub reach them over the relay. The relay
+service runs without per-connection limits (FileNest traffic is not
+bootstrap-only), and libp2p's per-IP connection limits are lifted because
+many logical peers may share one machine.
+
 DHT key-value storage is deliberately *not* part of the contract: dedup
 records are stored by the overlay at the responsible peers of their key,
 the same way tagging-vector state is, so there is one placement and

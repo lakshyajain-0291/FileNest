@@ -8,6 +8,9 @@
 // one. The host is wrapped in a routed host backed by that DHT: Request can
 // reach a peer known only by its identifier (a leaf answering a client it has
 // never met) because missing addresses are looked up in the DHT.
+//
+// Hosts that cannot be dialled directly reach the network through circuit
+// relays (Config.Relays, Config.RelayService; see relay.go).
 package p2p
 
 import (
@@ -25,9 +28,13 @@ import (
 	dht "github.com/libp2p/go-libp2p-kad-dht"
 	kb "github.com/libp2p/go-libp2p-kbucket"
 	pubsub "github.com/libp2p/go-libp2p-pubsub"
+	lpnet "github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
+	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	routedhost "github.com/libp2p/go-libp2p/p2p/host/routed"
+	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
+	"github.com/libp2p/go-libp2p/x/rate"
 	ma "github.com/multiformats/go-multiaddr"
 )
 
@@ -89,6 +96,9 @@ type Host struct {
 	self network.PeerID
 	log  *slog.Logger
 
+	relay        *relayv2.Relay // with Config.RelayService
+	reservations *reservations  // with Config.Relays
+
 	// ctx is cancelled by Close; it bounds pub/sub, every handler
 	// invocation and every in-flight request.
 	ctx    context.Context
@@ -105,20 +115,45 @@ var _ network.Network = (*Host)(nil)
 // New starts a libp2p host, joins the FileNest DHT through cfg.Bootstrap
 // and returns once the DHT is bootstrapped.
 //
+// With relays (cfg.Relays), New first waits until one of them has granted a
+// reservation and the host advertises its address through it, so that the
+// host is reachable when New returns; it fails if no relay grants one within
+// ctx and a 30 s bound. Reservations on the other relays, refreshes, and new
+// reservations after a relay restarts follow in the background.
+//
 // With bootstrap peers, New connects to all of them and waits until at least
 // one has entered the routing table; it fails if none is reachable or none
 // joins within ctx and a 30 s bound. The DHT then fills the rest of its
 // routing table in the background.
 func New(ctx context.Context, cfg Config) (*Host, error) {
+	return start(ctx, cfg)
+}
+
+// start is New with extra libp2p options after the host's own. Tests use it
+// to put a host behind a simulated firewall.
+func start(ctx context.Context, cfg Config, extra ...libp2p.Option) (*Host, error) {
 	log := cfg.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	key, err := loadIdentity(cfg.IdentityPath)
+	if cfg.RelayService && len(cfg.Relays) > 0 {
+		return nil, errors.New("p2p: RelayService and Relays are mutually exclusive: " +
+			"a host that needs relays is not directly reachable and cannot serve as one")
+	}
+	bootstrap, err := parsePeers("bootstrap", cfg.Bootstrap)
 	if err != nil {
 		return nil, err
 	}
-	bootstrap, err := parseBootstrap(cfg.Bootstrap)
+	relays, err := parsePeers("relay", cfg.Relays)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range relays {
+		if len(r.Addrs) == 0 {
+			return nil, fmt.Errorf("p2p: relay %s: no address to dial it at", r.ID)
+		}
+	}
+	key, err := loadIdentity(cfg.IdentityPath)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +162,39 @@ func New(ctx context.Context, cfg Config) (*Host, error) {
 		listen = []string{defaultListenAddr}
 	}
 
-	basic, err := libp2p.New(libp2p.Identity(key), libp2p.ListenAddrStrings(listen...))
+	rm, err := newResourceManager()
 	if err != nil {
-		return nil, fmt.Errorf("p2p: start host: %w", err)
+		return nil, fmt.Errorf("p2p: resource manager: %w", err)
 	}
+	opts := []libp2p.Option{
+		libp2p.Identity(key),
+		libp2p.ListenAddrStrings(listen...),
+		libp2p.ResourceManager(rm),
+		// DCUtR upgrades a relayed connection to a direct one by hole
+		// punching. Both ends need it, so every host enables it. go-libp2p
+		// only punches holes towards public addresses: on a private network
+		// it stays idle and relayed connections stay relayed.
+		libp2p.EnableHolePunching(),
+	}
+	if len(relays) > 0 {
+		// The address manager advertises relayed addresses (published by
+		// reservations) in place of public ones only while reachability is
+		// private; forcing it also skips AutoNAT probing. The DHT stays in
+		// server mode regardless (dht.Mode below), so the host remains a
+		// full member of every routing table.
+		opts = append(opts, libp2p.ForceReachabilityPrivate())
+	}
+	basic, err := libp2p.New(append(opts, extra...)...)
+	if err != nil {
+		// libp2p.New closes rm on some failures only; closing it twice is
+		// harmless.
+		return nil, errors.Join(fmt.Errorf("p2p: start host: %w", err), rm.Close())
+	}
+	// No address or peer filter is configured, and dht.New applies none by
+	// default: the public-address filters exist for the dual (Amino WAN)
+	// DHT only. Peers known only by private, loopback or /p2p-circuit
+	// addresses are therefore queried and kept in routing tables like any
+	// other, which is what firewalled peers on a private network need.
 	kad, err := dht.New(basic,
 		dht.Mode(dht.ModeServer),
 		dht.ProtocolPrefix(dhtPrefix),
@@ -157,9 +221,29 @@ func New(ctx context.Context, cfg Config) (*Host, error) {
 		handlers: make(map[network.Protocol]network.Handler),
 		topics:   make(map[string]*pubsub.Topic),
 	}
+	if cfg.RelayService {
+		// Started directly rather than with libp2p.EnableRelayService, which
+		// starts the service only once AutoNAT finds the host publicly
+		// reachable: that never happens on a private network such as
+		// 192.0.2.0/24. RelayService is the operator's word that the host is
+		// reachable.
+		h.relay, err = relayv2.New(basic, relayv2.WithResources(relayResources()))
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("p2p: start relay service: %w", err), h.Close())
+		}
+	}
 	h.ps, err = pubsub.NewGossipSub(hctx, h.host, pubsub.WithMaxMessageSize(network.MaxMessageSize+pubsubEnvelope))
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("p2p: start pub/sub: %w", err), h.Close())
+	}
+	if len(relays) > 0 {
+		h.reservations, err = startReservations(hctx, basic, relays, log)
+		if err == nil {
+			err = h.reservations.await(ctx)
+		}
+		if err != nil {
+			return nil, errors.Join(err, h.Close())
+		}
 	}
 	if len(bootstrap) > 0 {
 		if err := h.join(ctx, bootstrap); err != nil {
@@ -169,18 +253,37 @@ func New(ctx context.Context, cfg Config) (*Host, error) {
 	return h, nil
 }
 
-func parseBootstrap(addrs []string) ([]peer.AddrInfo, error) {
+// newResourceManager returns go-libp2p's default resource manager without
+// its limits on connections per IP address (8 at a time and 0.2 new ones
+// per second after a burst of 16, inbound and outbound alike, loopback
+// exempt). Those limits defend a public node against one host opening many
+// connections, but FileNest runs many peers per machine (paper §1): in the
+// experiment every laptop peer connects to 35 peers sharing the server's
+// address, and relayed connections count against the relay's address, so
+// most of them would be refused. The system-wide limits still apply.
+func newResourceManager() (lpnet.ResourceManager, error) {
+	limits := rcmgr.DefaultLimits
+	libp2p.SetDefaultServiceLimits(&limits)
+	return rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(limits.AutoScale()),
+		rcmgr.WithLimitPerSubnet([]rcmgr.ConnLimitPerSubnet{}, []rcmgr.ConnLimitPerSubnet{}),
+		rcmgr.WithConnRateLimiters(&rate.Limiter{}),
+	)
+}
+
+// parsePeers parses full multiaddrs (ending in /p2p/<peer-id>) of the given
+// kind of peer, merging the addresses of each peer.
+func parsePeers(kind string, addrs []string) ([]peer.AddrInfo, error) {
 	maddrs := make([]ma.Multiaddr, 0, len(addrs))
 	for _, s := range addrs {
 		a, err := ma.NewMultiaddr(s)
 		if err != nil {
-			return nil, fmt.Errorf("p2p: bootstrap address %q: %w", s, err)
+			return nil, fmt.Errorf("p2p: %s address %q: %w", kind, s, err)
 		}
 		maddrs = append(maddrs, a)
 	}
 	infos, err := peer.AddrInfosFromP2pAddrs(maddrs...)
 	if err != nil {
-		return nil, fmt.Errorf("p2p: bootstrap addresses must end in /p2p/<peer-id>: %w", err)
+		return nil, fmt.Errorf("p2p: %s addresses must end in /p2p/<peer-id>: %w", kind, err)
 	}
 	return infos, nil
 }
@@ -220,7 +323,9 @@ func (h *Host) join(ctx context.Context, peers []peer.AddrInfo) error {
 }
 
 // Addrs returns the multiaddrs, including /p2p/<peer-id>, at which other
-// peers can reach this host; suitable for their Config.Bootstrap.
+// peers can reach this host; suitable for their Config.Bootstrap. A host
+// with relays includes its addresses through the relays that granted it a
+// reservation.
 func (h *Host) Addrs() []string {
 	addrs := h.host.Addrs()
 	out := make([]string, len(addrs))
@@ -289,7 +394,15 @@ func (h *Host) Close() error {
 	h.mu.Unlock()
 
 	h.cancel()
-	return errors.Join(h.dht.Close(), h.host.Close())
+	var errs []error
+	if h.relay != nil {
+		errs = append(errs, h.relay.Close())
+	}
+	errs = append(errs, h.dht.Close(), h.host.Close())
+	if h.reservations != nil {
+		errs = append(errs, h.reservations.close())
+	}
+	return errors.Join(errs...)
 }
 
 func (h *Host) isClosed() bool {

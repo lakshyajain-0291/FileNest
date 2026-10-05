@@ -16,6 +16,7 @@ import (
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network/nettest"
 
+	"github.com/libp2p/go-libp2p"
 	lpnet "github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/protocol"
 )
@@ -35,11 +36,11 @@ func ctxTimeout(t *testing.T, d time.Duration) context.Context {
 	return ctx
 }
 
-// newHost starts a host on the default loopback address and closes it when
-// the test ends.
-func newHost(t *testing.T, cfg Config) *Host {
+// newHost starts a host on the default loopback address, with extra libp2p
+// options, and closes it when the test ends.
+func newHost(t *testing.T, cfg Config, extra ...libp2p.Option) *Host {
 	t.Helper()
-	h, err := New(ctxTimeout(t, 30*time.Second), cfg)
+	h, err := start(ctxTimeout(t, 30*time.Second), cfg, extra...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -60,14 +61,20 @@ func newNetwork(t *testing.T, n int) []*Host {
 		}
 		hosts[i] = newHost(t, cfg)
 	}
+	awaitRoutingTables(t, hosts)
+	return hosts
+}
+
+// awaitRoutingTables waits until every routing table holds all other hosts.
+func awaitRoutingTables(t *testing.T, hosts []*Host) {
+	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for !routingTablesComplete(hosts) {
 		if time.Now().After(deadline) {
-			t.Fatalf("routing tables did not converge on all %d peers", n)
+			t.Fatalf("routing tables did not converge on all %d peers", len(hosts))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return hosts
 }
 
 func routingTablesComplete(hosts []*Host) bool {
@@ -154,18 +161,7 @@ func TestRequestToPeerKnownOnlyByID(t *testing.T) {
 	a := newHost(t, Config{Bootstrap: b.Addrs()})
 	c := newHost(t, Config{Bootstrap: b.Addrs()})
 	c.Handle(protoEcho, echo)
-
-	// The DHT may already have introduced a to c while filling the routing
-	// tables; make a forget everything about c but its ID. Wait for the
-	// refreshes started by joining first: a lookup that just reached c
-	// re-adds it to a's routing table asynchronously, and a table entry
-	// without an address is a state a real peer never gets into.
-	for _, h := range []*Host{a, b, c} {
-		<-h.dht.RefreshRoutingTable() // only completion matters, not lookup errors
-	}
-	_ = a.host.Network().ClosePeer(c.id)
-	a.host.Peerstore().ClearAddrs(c.id)
-	a.dht.RoutingTable().RemovePeer(c.id)
+	forget(a, c, []*Host{a, b, c})
 
 	resp, err := a.Request(ctxTimeout(t, 20*time.Second), c.Self(), protoEcho, []byte("hello"))
 	if err != nil {
@@ -174,6 +170,20 @@ func TestRequestToPeerKnownOnlyByID(t *testing.T) {
 	if string(resp) != "hello" {
 		t.Fatalf("response = %q, want %q", resp, "hello")
 	}
+}
+
+// forget makes a forget everything about b but its ID. The DHT may already
+// have introduced a to b while filling the routing tables. It waits for the
+// refreshes started by joining first: a lookup that just reached b re-adds
+// it to a's routing table asynchronously, and a table entry without an
+// address is a state a real peer never gets into.
+func forget(a, b *Host, all []*Host) {
+	for _, h := range all {
+		<-h.dht.RefreshRoutingTable() // only completion matters, not lookup errors
+	}
+	_ = a.host.Network().ClosePeer(b.id)
+	a.host.Peerstore().ClearAddrs(b.id)
+	a.dht.RoutingTable().RemovePeer(b.id)
 }
 
 func TestRequestToUnknownPeer(t *testing.T) {
