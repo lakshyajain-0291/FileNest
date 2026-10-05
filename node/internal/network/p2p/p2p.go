@@ -83,6 +83,11 @@ type Config struct {
 	// reserves a slot on them, advertises the relayed addresses, and upgrades
 	// relayed connections to direct ones by hole punching where possible.
 	Relays []string
+	// MDNSService, when not empty, discovers and connects to peers on the
+	// local network that announce the same service name over mDNS (use the
+	// network's name, so separate networks on one LAN do not mix). Empty
+	// disables mDNS.
+	MDNSService string
 	// Logger receives operational logs; nil means slog.Default().
 	Logger *slog.Logger
 }

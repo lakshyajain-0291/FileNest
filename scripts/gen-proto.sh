@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates all code derived from proto/ (the API contracts).
-#   Go:     node/gen/...                 (buf + protoc-gen-go[-grpc]; no embedder)
+#   Go:     node/gen/...                 (buf + protoc-gen-go[-grpc])
 #   Python: python/src/filenest/api/...  (grpcio-tools)
 # Requires: buf, protoc-gen-go, protoc-gen-go-grpc on PATH and a Python with
 # grpcio-tools (PYTHON, default: .venv python if present, else python3).

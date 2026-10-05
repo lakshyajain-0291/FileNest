@@ -15,6 +15,3 @@ plugins:
     opt: paths=source_relative
 inputs:
   - directory: proto
-    # The embedding service is implemented and consumed in Python only.
-    exclude_paths:
-      - proto/filenest/api/embedder

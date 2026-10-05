@@ -1,0 +1,120 @@
+# FileNest app — plan
+
+Goal: anyone on the lab network can run FileNest from one executable, index
+and search files from a browser or a terminal, and either take part as a
+peer or use a nearby peer as a thin client. Nodes run the same executable on
+Windows, Linux or macOS, with or without a screen.
+
+Decisions (2026-10-05): one Go binary; a local web UI plus a CLI; every
+install can be a full peer, and thin clients use a peer's web UI or HTTP API
+with an access token.
+
+## User journeys
+
+**Create a network (once, by an operator).**
+
+```
+filenest bootstrap …                      # Python tool, as today → genesis.json
+filenest network create --genesis genesis.json --embedder 192.0.2.10:50051 \
+    --default-threshold 0.4 --name lab --out lab.fnet
+```
+
+`lab.fnet` is the *network bundle*: genesis, embedding service, a fresh IPFS
+private-swarm key, and (once the first server runs) bootstrap and relay
+addresses. It contains a secret (the swarm key): share it like an invitation.
+
+**Run a server node (Linux or Windows, headless).**
+
+```
+filenest join lab.fnet
+filenest start --headless --public 192.0.2.10 --relay-service --serve-lan
+filenest network invite --out lab-invite.fnet   # bundle + this node as bootstrap/relay
+filenest token create --name alice              # for thin clients
+```
+
+**Join from a laptop (full peer).** Download `filenest.exe` and
+`lab-invite.fnet`, then
+
+```
+filenest join lab-invite.fnet
+filenest start          # opens http://127.0.0.1:7080 in the browser
+```
+
+Drop files in the browser (or `filenest add notes/`), search with
+`filenest search "…"` or the search box.
+
+**Thin client (no node).** Open `http://<node>:7080` in a browser and enter a
+token, or use the CLI against a remote node:
+
+```
+filenest --node http://192.0.2.10:7080 --token <token> search "space shuttle"
+```
+
+## Architecture
+
+```
+filenest (one binary)
+ ├─ cmd/filenest           CLI: network create|invite, join, start, add, search,
+ │                          get, status, token create|list|revoke
+ ├─ internal/app           home directory, config, tokens, library file
+ ├─ internal/bundle        network bundle format (.fnet)
+ ├─ internal/kubo          managed IPFS (Kubo) process: download, private swarm, run
+ ├─ internal/service       the application service: add (extract → IPFS →
+ │                          dedup → embed → index), search, preview, open, status
+ │   ├─ storage            Kubo RPC client  (port: Store)
+ │   ├─ embedding          embedder gRPC client (port: Embedder)
+ │   └─ extract            text extraction by file type
+ ├─ internal/httpapi       REST API (api/openapi/filenest-v1.yaml) + token auth
+ │   └─ ui/                web UI (static, embedded with go:embed, no CDN)
+ ├─ internal/daemon        composition shared with filenestd: p2p → overlay → APIs
+ └─ (existing) overlay, hierarchy, network/p2p (+ mDNS discovery), api (gRPC)
+```
+
+`filenestd` (bare daemon used by the experiment harness) and `filenest start`
+compose the node through the same `internal/daemon`; nothing is duplicated.
+The Python SDK/CLI stay for research (bootstrap, calibration, harness).
+
+Ports (defaults): p2p 4001, web UI/HTTP API 7080 (loopback; `--serve-lan`
+binds all interfaces and then requires a token from non-loopback clients),
+gRPC 7070 (loopback, for the Python SDK), managed Kubo API 5001 and swarm
+4401 (loopback API; swarm on the p2p interface).
+
+Discovery: bootstrap/relay addresses from the bundle, plus mDNS on the local
+network. Laptops use the bundle's relays (they may be firewalled); servers
+started with `--public` listen on that address and may serve as relays.
+
+## Contracts (written first)
+
+| Contract | File |
+|---|---|
+| HTTP API | `api/openapi/filenest-v1.yaml` |
+| Application service | `node/internal/service/service.go` |
+| Network bundle | `node/internal/bundle/bundle.go` |
+| Managed IPFS | `node/internal/kubo/kubo.go` |
+| mDNS discovery | `p2p.Config.MDNS` |
+
+## Workstreams (parallel)
+
+* **U1 service** (`internal/service/**`): Store (Kubo RPC), Embedder (gRPC),
+  text extraction, local library record, the Service implementation over
+  `overlay.Node`; unit tests with fakes.
+* **U2 web** (`internal/httpapi/**`): the OpenAPI server over `service.Service`,
+  bearer-token auth with loopback trust, the web UI (search, add files with
+  drag-and-drop, library, network status, token entry for thin clients).
+* **U3 app** (`internal/app`, `internal/bundle`, `internal/daemon`,
+  `cmd/filenest`, `cmd/filenestd` refactor): bundle create/join/invite,
+  home directory and config, tokens, `start` composing daemon + Kubo +
+  service + HTTP API, CLI commands (local or remote over the HTTP API).
+* **U4 platform** (`internal/kubo`, p2p mDNS, `scripts/release.sh`,
+  `deploy/node/`, `docs/USER_GUIDE.md`): managed Kubo (download from GitHub
+  releases with checksum verification on first run, private-swarm repo,
+  start/stop), mDNS discovery, cross-platform release builds, systemd unit
+  and Windows notes, the user guide.
+
+## Done when
+
+Two laptops and the server form one network from `lab-invite.fnet`: files
+added on one laptop are found from the other laptop's browser and from a
+thin client's browser with a token, opened from IPFS, and the network keeps
+answering when one node stops. Every workstream's tests pass; release builds
+exist for windows/amd64, linux/amd64, linux/arm64, darwin/arm64.

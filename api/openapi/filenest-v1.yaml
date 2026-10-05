@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: FileNest node HTTP API
+  version: "1"
+  description: |
+    The API a FileNest node serves for its web UI, its CLI and thin clients.
+    The node implements every operation itself: files are extracted, stored
+    in IPFS, deduplicated, embedded and indexed in the peer-to-peer network.
+
+    Authentication: requests from the node's own machine (loopback) need no
+    token. Requests from other machines (only possible with `--serve-lan`)
+    must send `Authorization: Bearer <token>`, a token created on the node
+    with `filenest token create`; without a valid token they get 401.
+
+    Errors use the Error schema with an HTTP status: 400 invalid input,
+    401 missing or invalid token, 404 unknown CID, 413 file too large,
+    415 unsupported file type, 502/503 a dependency (IPFS, embedding service,
+    network) failed or is unavailable.
+servers:
+  - url: http://127.0.0.1:7080
+security:
+  - {}
+  - bearer: []
+paths:
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: Node, network and dependency status
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /api/v1/files:
+    post:
+      operationId: addFiles
+      summary: Add (index) files
+      description: |
+        Each part named `file` is one file; its filename is kept in the
+        node's library. Files are processed in order; a failure of one file
+        does not stop the others and is reported in its result.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: array
+                  items: { type: string, format: binary }
+              required: [file]
+      responses:
+        "200":
+          description: One result per file, in request order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files:
+                    type: array
+                    items: { $ref: "#/components/schemas/AddResult" }
+    get:
+      operationId: listLibrary
+      summary: Files added through this node, newest first
+      responses:
+        "200":
+          description: Library
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files:
+                    type: array
+                    items: { $ref: "#/components/schemas/LibraryEntry" }
+  /api/v1/search:
+    get:
+      operationId: search
+      summary: Semantic search over the whole network
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - name: threshold
+          in: query
+          description: Cosine similarity threshold in [-1, 1]; default is the network's recommended threshold.
+          schema: { type: number, minimum: -1, maximum: 1 }
+        - name: limit
+          in: query
+          description: Maximum results; default 20, 0 for all.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+      responses:
+        "200":
+          description: Ranked results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResult" }
+  /api/v1/files/{cid}/preview:
+    get:
+      operationId: preview
+      summary: Name (if known), size, type and a text snippet of a file
+      parameters: [{ $ref: "#/components/parameters/cid" }]
+      responses:
+        "200":
+          description: Preview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+  /api/v1/files/{cid}/content:
+    get:
+      operationId: openFile
+      summary: The file's bytes, fetched from IPFS
+      parameters:
+        - { $ref: "#/components/parameters/cid" }
+        - name: download
+          in: query
+          description: When true, sent as an attachment (Content-Disposition) with its name if known.
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Content
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    cid:
+      name: cid
+      in: path
+      required: true
+      schema: { type: string, minLength: 1 }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: "e.g. invalid_argument, unauthenticated, not_found, unsupported, unavailable" }
+            message: { type: string }
+    AddStatus:
+      type: string
+      enum: [indexed, duplicate, failed]
+      description: indexed = new content embedded and indexed; duplicate = already in the network, this node added as an origin; failed = see error.
+    AddResult:
+      type: object
+      required: [name, status]
+      properties:
+        name: { type: string }
+        cid: { type: string, description: Absent when the file failed before it was stored. }
+        size: { type: integer, description: Bytes }
+        status: { $ref: "#/components/schemas/AddStatus" }
+        error: { type: string }
+    LibraryEntry:
+      type: object
+      required: [name, cid, size, status, addedAt]
+      properties:
+        name: { type: string }
+        cid: { type: string }
+        size: { type: integer }
+        status: { $ref: "#/components/schemas/AddStatus" }
+        addedAt: { type: string, format: date-time }
+    Hit:
+      type: object
+      required: [cid, similarity, origins]
+      properties:
+        cid: { type: string }
+        similarity: { type: number }
+        origins: { type: array, items: { type: string }, description: Peer IDs that added the content }
+        name: { type: string, description: Present when this node knows the file's name (its library). }
+    SearchResult:
+      type: object
+      required: [query, threshold, complete, hits, tookMs]
+      properties:
+        query: { type: string }
+        threshold: { type: number }
+        complete: { type: boolean, description: False when part of the network did not answer; results may be missing. }
+        hits: { type: array, items: { $ref: "#/components/schemas/Hit" } }
+        tookMs: { type: number }
+    Preview:
+      type: object
+      required: [cid, size, snippet]
+      properties:
+        cid: { type: string }
+        name: { type: string }
+        size: { type: integer }
+        mediaType: { type: string }
+        snippet: { type: string, description: First ~400 characters of the extracted text. }
+    Status:
+      type: object
+      required: [version, peerId, network, connectedPeers, model, defaultThreshold, health]
+      properties:
+        version: { type: string }
+        peerId: { type: string }
+        network: { type: string, description: Network name from the bundle }
+        addresses: { type: array, items: { type: string }, description: p2p multiaddrs others can use }
+        connectedPeers: { type: integer }
+        peers: { type: array, items: { type: string } }
+        model: { type: string }
+        dimension: { type: integer }
+        maxDepth: { type: integer }
+        replication: { type: integer }
+        defaultThreshold: { type: number }
+        rootVectors: { type: integer }
+        hostedNodes: { type: integer }
+        hostedEntries: { type: integer }
+        libraryFiles: { type: integer }
+        health:
+          type: object
+          required: [embedder, ipfs]
+          properties:
+            embedder: { type: string, enum: [ok, unavailable, wrong-model] }
+            ipfs: { type: string, enum: [ok, unavailable] }
