@@ -60,7 +60,9 @@ func (n *Node) search(ctx context.Context, q Query) (res SearchResult, err error
 	defer n.queries.remove(b.id)
 
 	if share, failed := n.forward(ctx, b, 1, active); failed > 0 {
-		if err := col.deliver(times(share, failed), nil, failed); err != nil {
+		// The client's own accounting of unreachable roots; no node has the
+		// zero key, a SHA-256 digest.
+		if _, err := col.deliver(hierarchy.Key{}, times(share, failed), nil, failed); err != nil {
 			n.log.Debug("overlay: account unreachable roots", "err", err)
 		}
 	}
@@ -232,6 +234,7 @@ func (n *Node) reply(ctx context.Context, b branch, matches []Match, credit *big
 		Matches:        wireMatches(matches),
 		Credit:         credit.RatString(),
 		FailedBranches: uint32(failed),
+		Node:           b.target.key[:],
 	})
 	if err == nil {
 		_, err = n.replicas.send(ctx, b.client, ProtoResult, payload)
@@ -256,15 +259,16 @@ func (n *Node) handleResult(_ context.Context, from network.PeerID, payload []by
 	// Traced before delivery, which may end the search, so that a RESULT
 	// precedes the query.done it causes; a RESULT arriving after its search
 	// returned is traced too.
-	if n.trace != nil {
-		n.trace.Info("query.result", "query", in.id.String(), "from", string(from), "matches", len(in.matches),
-			"credit", in.credit.RatString(), "failed", in.failed)
-	}
 	col := n.queries.get(in.id)
-	if col == nil {
-		return nil, nil
+	duplicate, err := false, error(nil)
+	if col != nil {
+		duplicate, err = col.deliver(in.node, in.credit, in.matches, in.failed)
 	}
-	return nil, col.deliver(in.credit, in.matches, in.failed)
+	if n.trace != nil {
+		n.trace.Info("query.result", "query", in.id.String(), "node", in.node.String(), "from", string(from),
+			"matches", len(in.matches), "credit", in.credit.RatString(), "failed", in.failed, "duplicate", duplicate)
+	}
+	return nil, err
 }
 
 // queryRegistry maps the IDs of in-flight searches to their collectors.

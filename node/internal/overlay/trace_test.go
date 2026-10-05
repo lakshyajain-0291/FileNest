@@ -90,7 +90,7 @@ var traceEvents = map[string]map[string]func(any) bool{
 	"query.begin":   {"query": isQuery, "explored": isCount, "total": isCount, "radius": isRadius},
 	"query.eval":    {"query": isQuery, "node": isKey, "depth": isCount, "client": isText, "hosted": isBool, "explored": isCount, "total": isCount, "matches": isCount},
 	"query.forward": {"query": isQuery, "parent": isParent, "node": isKey, "depth": isCount, "to": isAnyStr, "attempts": isCount, "ok": isBool},
-	"query.result":  {"query": isQuery, "from": isText, "matches": isCount, "credit": isCredit, "failed": isCount},
+	"query.result":  {"query": isQuery, "node": isKey, "from": isText, "matches": isCount, "credit": isCredit, "failed": isCount, "duplicate": isBool},
 	"query.done":    {"query": isQuery, "complete": isBool, "failed": isCount, "results": isCount, "ms": isMillis},
 
 	"replica.failover": {"proto": isProto, "key": isKey, "to": isText, "attempt": isCount, "err": isText},

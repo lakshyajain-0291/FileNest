@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 )
 
@@ -57,7 +58,7 @@ func TestCreditSplitRecoversExactlyOne(t *testing.T) {
 		if err != nil {
 			t.Fatalf("share %s does not round-trip: %v", s.RatString(), err)
 		}
-		if err := col.deliver(wire, nil, 0); err != nil {
+		if _, err := col.deliver(testNode(100+i), wire, nil, 0); err != nil {
 			t.Fatalf("deliver share %d: %v", i, err)
 		}
 	}
@@ -69,7 +70,7 @@ func TestCreditSplitRecoversExactlyOne(t *testing.T) {
 	if res := col.result(0); !res.Complete || res.FailedBranches != 0 {
 		t.Errorf("result = %+v, want complete", res)
 	}
-	if err := col.deliver(shares[0], nil, 0); !errors.Is(err, ErrInvalidArgument) {
+	if _, err := col.deliver(testNode(2), shares[0], nil, 0); !errors.Is(err, ErrInvalidArgument) {
 		t.Errorf("credit beyond 1 accepted: %v", err)
 	}
 }
@@ -77,11 +78,11 @@ func TestCreditSplitRecoversExactlyOne(t *testing.T) {
 func TestCollectorCountsFailedBranches(t *testing.T) {
 	col := newCollector()
 	share := split(big.NewRat(1, 1), 4)
-	if err := col.deliver(times(share, 1), nil, 0); err != nil {
+	if _, err := col.deliver(testNode(3), times(share, 1), nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	// A node that could not reach 3 of 4 children returns their credit.
-	if err := col.deliver(times(share, 3), nil, 3); err != nil {
+	if _, err := col.deliver(testNode(4), times(share, 3), nil, 3); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -96,7 +97,7 @@ func TestCollectorCountsFailedBranches(t *testing.T) {
 
 func TestCollectorPartialResultIsIncomplete(t *testing.T) {
 	col := newCollector()
-	if err := col.deliver(big.NewRat(1, 2), []Match{{CID: "a", Similarity: 0.9}}, 0); err != nil {
+	if _, err := col.deliver(testNode(5), big.NewRat(1, 2), []Match{{CID: "a", Similarity: 0.9}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	res := col.result(0)
@@ -118,10 +119,10 @@ func TestCollectorMergesAndRanks(t *testing.T) {
 		{CID: "b", Similarity: 0.85, Origins: []network.PeerID{p("w"), p("x")}},
 		{CID: "d", Similarity: 0.5, Origins: []network.PeerID{p("x")}},
 	}
-	if err := col.deliver(big.NewRat(1, 2), first, 0); err != nil {
+	if _, err := col.deliver(testNode(6), big.NewRat(1, 2), first, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := col.deliver(big.NewRat(1, 2), second, 0); err != nil {
+	if _, err := col.deliver(testNode(7), big.NewRat(1, 2), second, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,5 +140,40 @@ func TestCollectorMergesAndRanks(t *testing.T) {
 	}
 	if limited := col.result(2); len(limited.Matches) != 2 || limited.Matches[0].CID != "c" {
 		t.Errorf("limit 2 = %+v", limited.Matches)
+	}
+}
+
+// testNode returns a distinct node key per i.
+func testNode(i int) hierarchy.Key {
+	var k hierarchy.Key
+	k[0], k[1] = byte(i), byte(i>>8)
+	return k
+}
+
+// TestCollectorIgnoresDuplicateResults covers a QUERY delivered twice: two
+// replicas evaluate the same node and both answer. The second RESULT must
+// neither be rejected nor counted, so the other branches still complete the
+// search with all their matches.
+func TestCollectorIgnoresDuplicateResults(t *testing.T) {
+	col := newCollector()
+	half := big.NewRat(1, 2)
+	a, b := testNode(1), testNode(2)
+	if dup, err := col.deliver(a, half, []Match{{CID: "x", Similarity: 0.9}}, 0); dup || err != nil {
+		t.Fatalf("first RESULT of a: duplicate %v, err %v", dup, err)
+	}
+	if dup, err := col.deliver(a, half, []Match{{CID: "x", Similarity: 0.9}}, 0); !dup || err != nil {
+		t.Fatalf("second RESULT of a: duplicate %v, err %v; want ignored", dup, err)
+	}
+	select {
+	case <-col.done():
+		t.Fatal("complete on a duplicate's credit")
+	default:
+	}
+	if dup, err := col.deliver(b, half, []Match{{CID: "y", Similarity: 0.8}}, 0); dup || err != nil {
+		t.Fatalf("RESULT of b: duplicate %v, err %v", dup, err)
+	}
+	res := col.result(0)
+	if !res.Complete || len(res.Matches) != 2 {
+		t.Fatalf("result %+v; want complete with both matches", res)
 	}
 }

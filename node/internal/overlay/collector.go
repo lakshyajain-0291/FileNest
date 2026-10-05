@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
 )
 
 // collector accumulates the RESULTs of one search and detects its end by
@@ -19,13 +21,15 @@ type collector struct {
 	recovered *big.Rat
 	failed    int
 	matches   map[string]Match
-	complete  chan struct{} // closed when recovered reaches 1
+	reported  map[hierarchy.Key]bool // nodes whose RESULT arrived
+	complete  chan struct{}          // closed when recovered reaches 1
 }
 
 func newCollector() *collector {
 	return &collector{
 		recovered: new(big.Rat),
 		matches:   make(map[string]Match),
+		reported:  make(map[hierarchy.Key]bool),
 		complete:  make(chan struct{}),
 	}
 }
@@ -33,20 +37,27 @@ func newCollector() *collector {
 // done is closed once all credit has been recovered.
 func (c *collector) done() <-chan struct{} { return c.complete }
 
-// deliver records one RESULT: its credit, its matches (merged by CID, with
-// the highest similarity and the union of origins) and the branches it
-// reports as unreachable. Credit beyond what is outstanding can only come
-// from a faulty or duplicated message and is rejected, so a search never
-// completes on credit it did not hand out.
-func (c *collector) deliver(credit *big.Rat, matches []Match, failed int) error {
+// deliver records the RESULT of node from: its credit, its matches (merged
+// by CID, with the highest similarity and the union of origins) and the
+// branches it reports as unreachable. A node is evaluated at most once per
+// query, so a second RESULT from the same node is a duplicate (its QUERY was
+// delivered twice, after an acknowledgment arrived too late) and is ignored,
+// which deliver reports. Credit beyond what is outstanding can only come
+// from a faulty message and is rejected, so a search never completes on
+// credit it did not hand out.
+func (c *collector) deliver(from hierarchy.Key, credit *big.Rat, matches []Match, failed int) (duplicate bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.reported[from] {
+		return true, nil
+	}
 	total := new(big.Rat).Add(c.recovered, credit)
 	one := big.NewRat(1, 1)
 	if total.Cmp(one) > 0 {
 		outstanding := new(big.Rat).Sub(one, c.recovered)
-		return invalidf("credit %s exceeds the outstanding %s", credit.RatString(), outstanding.RatString())
+		return false, invalidf("credit %s exceeds the outstanding %s", credit.RatString(), outstanding.RatString())
 	}
+	c.reported[from] = true
 	wasComplete := c.recovered.Cmp(one) == 0
 	c.recovered = total
 	c.failed += failed
@@ -60,7 +71,7 @@ func (c *collector) deliver(credit *big.Rat, matches []Match, failed int) error 
 	if !wasComplete && total.Cmp(one) == 0 {
 		close(c.complete)
 	}
-	return nil
+	return false, nil
 }
 
 // result returns the matches ranked by similarity, highest first (ties by

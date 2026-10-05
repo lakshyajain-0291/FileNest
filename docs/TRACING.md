@@ -46,7 +46,7 @@ Every record is a `log/slog` JSON record:
 | `query.begin` | client | `query`, `explored` (roots passing the test), `total` (roots in view), `radius` (β_q, radians) |
 | `query.eval` | node receiving QUERY | `query`, `node`, `depth`, `client`, `hosted` (false: neither this peer nor, after a `node.pull`, any other replica holds the node; credit returned), `explored`, `total` (children; 0 at a leaf), `matches` (leaf; 0 otherwise) |
 | `query.forward` | client or node, per child or root sent to | `query`, `parent` (the evaluating node; empty at the client), `node`, `depth`, `to` (acknowledging peer, empty if none), `attempts`, `ok` |
-| `query.result` | client, per RESULT received | `query`, `from`, `matches`, `credit`, `failed` |
+| `query.result` | client, per RESULT received | `query`, `node` (the evaluated node), `from`, `matches`, `credit`, `failed`, `duplicate` (a second RESULT for the node, ignored) |
 | `query.done` | client, when Search returns | `query`, `complete`, `failed`, `results`, `ms` |
 
 ### Replication (paper §5.1)

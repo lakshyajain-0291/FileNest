@@ -381,6 +381,7 @@ func (b branch) wire() *wirev1.QueryRequest {
 // resultInput is a decoded QueryResult.
 type resultInput struct {
 	id      queryID
+	node    hierarchy.Key
 	matches []Match
 	credit  *big.Rat
 	failed  int
@@ -394,6 +395,9 @@ func (c codec) queryResult(res *wirev1.QueryResult) (resultInput, error) {
 	}
 	if in.credit, err = parseCredit(res.GetCredit()); err != nil {
 		return in, err
+	}
+	if in.node, err = hierarchy.KeyFromBytes(res.GetNode()); err != nil {
+		return in, invalidf("result node: %v", err)
 	}
 	in.failed = int(res.GetFailedBranches())
 	in.matches = make([]Match, len(res.GetMatches()))

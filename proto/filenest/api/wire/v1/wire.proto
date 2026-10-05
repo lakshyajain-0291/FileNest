@@ -105,6 +105,11 @@ message QueryResult {
   string credit = 3;
   // Children whose replica sets could not be reached.
   uint32 failed_branches = 4;
+  // Key of the node whose evaluation this RESULT reports. A node is
+  // evaluated at most once per query, so a second RESULT for it comes from
+  // a QUERY delivered twice (a retry after a late acknowledgment) and the
+  // client ignores it.
+  bytes node = 5;
 }
 
 message Match {

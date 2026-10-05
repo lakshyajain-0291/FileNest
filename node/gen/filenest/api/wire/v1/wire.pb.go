@@ -525,8 +525,13 @@ type QueryResult struct {
 	Credit string `protobuf:"bytes,3,opt,name=credit,proto3" json:"credit,omitempty"`
 	// Children whose replica sets could not be reached.
 	FailedBranches uint32 `protobuf:"varint,4,opt,name=failed_branches,json=failedBranches,proto3" json:"failed_branches,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Key of the node whose evaluation this RESULT reports. A node is
+	// evaluated at most once per query, so a second RESULT for it comes from
+	// a QUERY delivered twice (a retry after a late acknowledgment) and the
+	// client ignores it.
+	Node          []byte `protobuf:"bytes,5,opt,name=node,proto3" json:"node,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QueryResult) Reset() {
@@ -585,6 +590,13 @@ func (x *QueryResult) GetFailedBranches() uint32 {
 		return x.FailedBranches
 	}
 	return 0
+}
+
+func (x *QueryResult) GetNode() []byte {
+	if x != nil {
+		return x.Node
+	}
+	return nil
 }
 
 type Match struct {
@@ -1326,12 +1338,13 @@ const file_filenest_api_wire_v1_wire_proto_rawDesc = "" +
 	"\fmatch_radius\x18\x04 \x01(\x01R\vmatchRadius\x12\x16\n" +
 	"\x06shrink\x18\x05 \x03(\x01R\x06shrink\x125\n" +
 	"\x06target\x18\x06 \x01(\v2\x1d.filenest.api.wire.v1.NodeRefR\x06target\x12\x16\n" +
-	"\x06credit\x18\a \x01(\tR\x06credit\"\xa0\x01\n" +
+	"\x06credit\x18\a \x01(\tR\x06credit\"\xb4\x01\n" +
 	"\vQueryResult\x12\x19\n" +
 	"\bquery_id\x18\x01 \x01(\fR\aqueryId\x125\n" +
 	"\amatches\x18\x02 \x03(\v2\x1b.filenest.api.wire.v1.MatchR\amatches\x12\x16\n" +
 	"\x06credit\x18\x03 \x01(\tR\x06credit\x12'\n" +
-	"\x0ffailed_branches\x18\x04 \x01(\rR\x0efailedBranches\"S\n" +
+	"\x0ffailed_branches\x18\x04 \x01(\rR\x0efailedBranches\x12\x12\n" +
+	"\x04node\x18\x05 \x01(\fR\x04node\"S\n" +
 	"\x05Match\x12\x10\n" +
 	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x1e\n" +
 	"\n" +
