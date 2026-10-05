@@ -96,6 +96,7 @@ var traceEvents = map[string]map[string]func(any) bool{
 	"replica.failover": {"proto": isProto, "key": isKey, "to": isText, "attempt": isCount, "err": isText},
 	"sync.send":        {"node": isKey, "depth": isCount, "to": isText, "ok": isBool},
 	"sync.apply":       {"node": isKey, "depth": isCount, "from": isText},
+	"node.pull":        {"node": isKey, "depth": isCount, "found": isBool, "from": isCount, "children": isCount, "entries": isCount, "ms": isMillis},
 
 	"root.publish": {"root": isKey, "count": isCount},
 	"root.merge":   {"root": isKey, "from": isText, "accepted": isBool},

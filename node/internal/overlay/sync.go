@@ -6,7 +6,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	wirev1 "github.com/lakshyajain-0291/FileNest/node/gen/filenest/api/wire/v1"
-	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 )
 
@@ -16,9 +15,9 @@ import (
 // (paper Section 5.1); a replica that misses a delta catches up with the
 // next one, which carries the node's full state.
 func (n *Node) replicate(ctx context.Context, r ref, delta *wirev1.SyncRequest) {
-	var sent func(network.PeerID, error)
+	var sent func(network.PeerID, []byte, error)
 	if n.trace != nil {
-		sent = func(to network.PeerID, err error) {
+		sent = func(to network.PeerID, _ []byte, err error) {
 			n.trace.Info("sync.send", "node", r.key.String(), "depth", r.depth, "to", string(to), "ok", err == nil)
 		}
 	}
@@ -32,59 +31,32 @@ func (n *Node) replicate(ctx context.Context, r ref, delta *wirev1.SyncRequest) 
 }
 
 // handleSync serves ProtoSync: it merges the node's state and the changed
-// child by newer, unions entry origins, and creates the node if this peer
-// holds no state for it.
-func (n *Node) handleSync(_ context.Context, from network.PeerID, payload []byte) ([]byte, error) {
+// child by newer and unions entry origins. If this peer holds no state for
+// the node it first pulls the node from the other replicas, since one delta
+// carries a single child or entry; it creates the node from the delta only
+// if no replica holds it.
+func (n *Node) handleSync(ctx context.Context, from network.PeerID, payload []byte) ([]byte, error) {
 	var req wirev1.SyncRequest
 	if err := unmarshal(payload, &req); err != nil {
 		return nil, err
 	}
-	r, state, err := n.codec.state(req.GetNode())
+	delta, err := n.codec.syncRequest(&req)
 	if err != nil {
 		return nil, err
 	}
-
-	var (
-		child      ref
-		childState hierarchy.Centroid
-		cid        string
-		e          entry
-	)
-	switch change := req.GetChange().(type) {
-	case *wirev1.SyncRequest_Child:
-		if child, childState, err = n.codec.state(change.Child); err != nil {
-			return nil, err
-		}
-		if child.depth != r.depth+1 {
-			return nil, invalidf("child at depth %d below a node at depth %d", child.depth, r.depth)
-		}
-	case *wirev1.SyncRequest_Entry:
-		if r.depth != n.codec.depth {
-			return nil, invalidf("entry at depth %d, want %d", r.depth, n.codec.depth)
-		}
-		if cid, e, err = n.codec.entry(change.Entry); err != nil {
-			return nil, err
-		}
+	// Every child or entry comes from an assignment, and each assignment
+	// adds one to the count (which may start from a genesis prior), so a
+	// node with count 1 has at most one child or entry, the one the delta
+	// carries: the delta is the whole node and there is nothing to pull.
+	// This spares a pull per replica for every node created.
+	if delta.state.Count > 1 && n.store.get(delta.ref.key) == nil {
+		n.pull(ctx, delta.ref)
 	}
-
-	h, created := n.store.getOrCreate(r, state)
-	if h.ref.depth != r.depth {
-		return nil, invalidf("node %s is at depth %d, not %d", r.key, h.ref.depth, r.depth)
+	if err := n.store.merge(delta); err != nil {
+		return nil, err
 	}
-	h.mu.Lock()
-	if !created && newer(state, h.state) {
-		h.state = state
-	}
-	switch {
-	case cid != "":
-		h.mergeEntry(cid, e)
-	case child.depth != 0:
-		h.mergeChild(child.key, childState)
-	}
-	h.mu.Unlock()
-
 	if n.trace != nil {
-		n.trace.Info("sync.apply", "node", r.key.String(), "depth", r.depth, "from", string(from))
+		n.trace.Info("sync.apply", "node", delta.ref.key.String(), "depth", delta.ref.depth, "from", string(from))
 	}
 	return nil, nil
 }

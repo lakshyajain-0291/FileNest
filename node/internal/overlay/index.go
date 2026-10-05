@@ -106,8 +106,11 @@ func decide(s hierarchy.Schedule, d int, e hierarchy.Vector, cands []hierarchy.C
 
 // handleIndex serves ProtoIndex. The write is applied under the node's lock
 // before the acknowledgment; replication and the next hop follow
-// asynchronously so that no lock is held across a network call.
-func (n *Node) handleIndex(_ context.Context, from network.PeerID, payload []byte) ([]byte, error) {
+// asynchronously so that no lock is held across a network call. An
+// assignment to a node this peer holds no state for first pulls the node
+// from the other replicas, and adopts the sender's state for it only if
+// none holds it (a genesis root's first write).
+func (n *Node) handleIndex(ctx context.Context, from network.PeerID, payload []byte) ([]byte, error) {
 	var req wirev1.IndexRequest
 	if err := unmarshal(payload, &req); err != nil {
 		return nil, err
@@ -115,6 +118,9 @@ func (n *Node) handleIndex(_ context.Context, from network.PeerID, payload []byt
 	in, err := n.codec.indexRequest(&req)
 	if err != nil {
 		return nil, err
+	}
+	if !in.create && n.store.get(in.target.key) == nil {
+		n.pull(ctx, in.target)
 	}
 	delta, next, adopted, err := n.applyIndex(in)
 	if err != nil {

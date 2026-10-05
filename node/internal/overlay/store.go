@@ -36,6 +36,23 @@ type entry struct {
 	origins   []network.PeerID // first indexer first
 }
 
+// keyedEntry is an entry with its CID.
+type keyedEntry struct {
+	cid string
+	entry
+}
+
+// replicaState is state of one node as another replica holds it: a SYNC
+// delta carries the node and the one child or entry that changed, a
+// snapshot the node and all of them. Children come only with routing nodes
+// and entries only with leaves; the decoders guarantee it.
+type replicaState struct {
+	ref      ref
+	state    hierarchy.Centroid
+	children []hierarchy.Candidate
+	entries  []keyedEntry
+}
+
 // hostedNode is the state this peer holds for a tagging vector whose replica
 // set it belongs to: the vector's own state and either its children table
 // (depth < D) or its leaf entries (depth D). mu is the per-node lock that
@@ -97,6 +114,16 @@ func (h *hostedNode) explore(q hierarchy.Vector, beta, lambda float64) []hierarc
 	return out
 }
 
+// snapshot returns everything h holds, for a peer pulling the node. The
+// caller holds h.mu.
+func (h *hostedNode) snapshot() replicaState {
+	rs := replicaState{ref: h.ref, state: h.state, children: slices.Clone(h.children)}
+	for cid, e := range h.entries {
+		rs.entries = append(rs.entries, keyedEntry{cid: cid, entry: e})
+	}
+	return rs
+}
+
 // matches applies the leaf test to every entry. The caller holds h.mu.
 func (h *hostedNode) matches(q hierarchy.Vector, beta float64) []Match {
 	var out []Match
@@ -144,6 +171,29 @@ func (s *store) getOrCreate(r ref, state hierarchy.Centroid) (h *hostedNode, cre
 	}
 	s.nodes[r.key] = h
 	return h, true
+}
+
+// merge applies replicated state, creating the node from it if this peer
+// holds none: the node's centroid and each child by newer, each entry by
+// union of origins. Merging is idempotent and order-tolerant, so deltas and
+// snapshots may arrive in any order and more than once.
+func (s *store) merge(rs replicaState) error {
+	h, created := s.getOrCreate(rs.ref, rs.state)
+	if h.ref.depth != rs.ref.depth {
+		return invalidf("node %s is at depth %d, not %d", rs.ref.key, h.ref.depth, rs.ref.depth)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !created && newer(rs.state, h.state) {
+		h.state = rs.state
+	}
+	for _, c := range rs.children {
+		h.mergeChild(c.Key, c.Centroid)
+	}
+	for _, e := range rs.entries {
+		h.mergeEntry(e.cid, e.entry)
+	}
+	return nil
 }
 
 // counts returns the number of hosted nodes and of leaf entries.

@@ -33,7 +33,7 @@ Every record is a `log/slog` JSON record:
 | Event | Emitted by | Attributes |
 |---|---|---|
 | `index.begin` | origin, before sending INDEX | `cid`, `root`, `create` |
-| `index.apply` | receiver of INDEX, after applying it | `cid`, `node`, `depth`, `create`, `adopted` (state taken from the sender because the node was unknown), `from` |
+| `index.apply` | receiver of INDEX, after applying it | `cid`, `node`, `depth`, `create`, `adopted` (state taken from the sender because neither this peer nor, after a `node.pull`, any other replica held the node), `from` |
 | `index.forward` | routing node, once a child replica acknowledged | `cid`, `node` (child), `depth` (child), `create`, `to`, `attempts` |
 | `index.stored` | leaf, after storing the entry | `cid`, `node`, `origin` |
 | `index.done` | origin, on the leaf's notice | `cid`, `leaf`, `ms` |
@@ -44,7 +44,7 @@ Every record is a `log/slog` JSON record:
 | Event | Emitted by | Attributes |
 |---|---|---|
 | `query.begin` | client | `query`, `explored` (roots passing the test), `total` (roots in view), `radius` (β_q, radians) |
-| `query.eval` | node receiving QUERY | `query`, `node`, `depth`, `client`, `hosted` (false: node unknown here, credit returned), `explored`, `total` (children; 0 at a leaf), `matches` (leaf; 0 otherwise) |
+| `query.eval` | node receiving QUERY | `query`, `node`, `depth`, `client`, `hosted` (false: neither this peer nor, after a `node.pull`, any other replica holds the node; credit returned), `explored`, `total` (children; 0 at a leaf), `matches` (leaf; 0 otherwise) |
 | `query.forward` | client or node, per child or root sent to | `query`, `parent` (the evaluating node; empty at the client), `node`, `depth`, `to` (acknowledging peer, empty if none), `attempts`, `ok` |
 | `query.result` | client, per RESULT received | `query`, `from`, `matches`, `credit`, `failed` |
 | `query.done` | client, when Search returns | `query`, `complete`, `failed`, `results`, `ms` |
@@ -56,6 +56,7 @@ Every record is a `log/slog` JSON record:
 | `replica.failover` | sender, when an attempt fails and another replica is tried | `proto`, `key`, `to` (the replica that failed), `attempt` (1-based), `err` |
 | `sync.send` | primary, per replica | `node`, `depth`, `to`, `ok` |
 | `sync.apply` | replica, after merging | `node`, `depth`, `from` |
+| `node.pull` | peer about to act on a node it holds no state for (QUERY, INDEX without create, SYNC of a node with count above 1, ORIGIN), once it has asked the other replicas of the node's key for their state; concurrent needs of one node share one pull | `node`, `depth`, `found` (some replica held the node), `from` (number of replicas whose state was merged), `children`, `entries` (held after merging), `ms` |
 
 ### Depth-1 view and deduplication (paper §4.2, §5.2)
 
@@ -63,5 +64,5 @@ Every record is a `log/slog` JSON record:
 |---|---|---|
 | `root.publish` | peer gossiping a depth-1 state | `root`, `count` |
 | `root.merge` | peer receiving a RootUpdate or snapshot | `root`, `from`, `accepted` |
-| `dedup.check` | origin, per Deduplicate | `cid`, `result` (`local-hit`, `remote-hit`, `miss`, `lookup-failed`) |
+| `dedup.check` | origin, per Deduplicate | `cid`, `result` (`local-hit`; `remote-hit`; `miss`: every replica that answered had no record; `lookup-failed`: none answered) |
 | `dedup.origin` | leaf, after adding an origin | `cid`, `leaf`, `origin` |

@@ -260,9 +260,18 @@ func (c *cluster) running() []int {
 	return out
 }
 
+// stop closes node i but leaves its peer in the hub, so locators still
+// list it and requests to it fail: a departure the DHT has not noticed.
 func (c *cluster) stop(i int) {
 	_ = c.nodes[i].Close()
 	c.stopped[i] = true
+}
+
+// leave closes node i and its peer, which leaves the hub: locators stop
+// listing it and the next-closest peer joins every replica set it was in.
+func (c *cluster) leave(i int) {
+	c.stop(i)
+	_ = c.peers[i].Close()
 }
 
 // indexAll indexes items concurrently, each from its origin.
@@ -326,9 +335,17 @@ func (c *cluster) hosted() map[hierarchy.Key][]*hostedNode {
 // settled reports whether every running member of each node's replica set
 // holds the same state for it, and every running peer's root view holds
 // that state for every hosted root.
-func (c *cluster) settled(t *testing.T) bool {
+func (c *cluster) settled(t *testing.T) bool { return c.agree(t, true) }
+
+// agree reports whether the running peers that hold each node hold the same
+// state for it, and every running peer's root view holds that state for
+// every hosted root. With everyReplica, every running member of the node's
+// replica set must hold it too; after peers left, the members that took
+// their places hold a node only once they pulled it.
+func (c *cluster) agree(t *testing.T, everyReplica bool) bool {
+	ask := c.peers[c.running()[0]]
 	for key, copies := range c.hosted() {
-		replicas, err := c.peers[0].ClosestPeers(t.Context(), key[:], c.cfg.Replication)
+		replicas, err := ask.ClosestPeers(t.Context(), key[:], c.cfg.Replication)
 		if err != nil {
 			t.Fatalf("ClosestPeers: %v", err)
 		}
@@ -338,7 +355,7 @@ func (c *cluster) settled(t *testing.T) bool {
 				live++
 			}
 		}
-		if len(copies) != live {
+		if everyReplica && len(copies) != live {
 			return false
 		}
 		want := fingerprintOf(copies[0])
@@ -392,8 +409,18 @@ func (c *cluster) search(t *testing.T, from int, q Query) SearchResult {
 // origins being exactly the peer that indexed it.
 func (c *cluster) checkExact(t *testing.T, res SearchResult, want map[string]float64, items []item) {
 	t.Helper()
+	for _, problem := range c.inexactness(res, want, items) {
+		t.Error(problem)
+	}
+}
+
+// inexactness lists how res differs from a complete result equal to want,
+// with each CID's origins being exactly the peer that indexed it; it is
+// empty when res is exact.
+func (c *cluster) inexactness(res SearchResult, want map[string]float64, items []item) []string {
+	var problems []string
 	if !res.Complete || res.FailedBranches != 0 {
-		t.Errorf("result incomplete: complete=%v failed=%d", res.Complete, res.FailedBranches)
+		problems = append(problems, fmt.Sprintf("result incomplete: complete=%v failed=%d", res.Complete, res.FailedBranches))
 	}
 	origin := make(map[string]network.PeerID, len(items))
 	for _, it := range items {
@@ -403,24 +430,25 @@ func (c *cluster) checkExact(t *testing.T, res SearchResult, want map[string]flo
 	for i, m := range res.Matches {
 		got[m.CID] = m.Similarity
 		if !slices.Equal(m.Origins, []network.PeerID{origin[m.CID]}) {
-			t.Errorf("%s: origins %v, want [%s]", m.CID, m.Origins, origin[m.CID])
+			problems = append(problems, fmt.Sprintf("%s: origins %v, want [%s]", m.CID, m.Origins, origin[m.CID]))
 		}
 		if i > 0 && m.Similarity > res.Matches[i-1].Similarity {
-			t.Errorf("matches not ranked: %v before %v", res.Matches[i-1].Similarity, m.Similarity)
+			problems = append(problems, fmt.Sprintf("matches not ranked: %v before %v", res.Matches[i-1].Similarity, m.Similarity))
 		}
 	}
 	for cid, sim := range want {
 		if g, ok := got[cid]; !ok {
-			t.Errorf("missing match %s (similarity %.4f)", cid, sim)
+			problems = append(problems, fmt.Sprintf("missing match %s (similarity %.4f)", cid, sim))
 		} else if g != sim {
-			t.Errorf("%s: similarity %v, want %v", cid, g, sim)
+			problems = append(problems, fmt.Sprintf("%s: similarity %v, want %v", cid, g, sim))
 		}
 	}
 	for cid := range got {
 		if _, ok := want[cid]; !ok {
-			t.Errorf("unexpected match %s", cid)
+			problems = append(problems, fmt.Sprintf("unexpected match %s", cid))
 		}
 	}
+	return problems
 }
 
 // get returns the local view's state of a depth-1 vector; tests use it to

@@ -65,39 +65,91 @@ func (n *Node) traceDedupCheck(cid string, result dedupResult) {
 }
 
 // lookupDedup asks the dedup key's replica set, in read order, for the
-// record of cid. Deduplication only gates indexing, and indexing a CID
-// twice is safe (the leaf unions origins, the client merges by CID), so a
-// replica set that cannot be reached is a failed lookup without an error,
-// which Deduplicate treats as "not found"; only the caller's own
-// cancellation and malformed answers are returned as errors.
+// record of cid. A replica without the record does not end the lookup: it
+// may have joined the set when a member left, so the lookup goes on until
+// a replica has the record, and is a miss only if every replica that
+// answered had none. The replicas that lacked a found record are then
+// given it. Deduplication only gates indexing, and indexing a CID twice is
+// safe (the leaf unions origins, the client merges by CID), so a replica
+// set that cannot be reached is a failed lookup without an error, which
+// Deduplicate treats as "not found"; only the caller's own cancellation
+// and malformed answers are returned as errors.
 func (n *Node) lookupDedup(ctx context.Context, cid string) (dedupRecord, dedupResult, error) {
 	payload, err := proto.Marshal(&wirev1.DedupGetRequest{Cid: cid})
 	if err != nil {
 		return dedupRecord{}, dedupLookupFailed, err
 	}
-	d, err := n.replicas.read(ctx, dedupKey(cid), ProtoDedupGet, payload)
-	if err != nil {
-		if ctx.Err() != nil {
-			return dedupRecord{}, dedupLookupFailed, ctx.Err()
-		}
-		n.log.Warn("overlay: dedup lookup failed, treating CID as new", "cid", cid, "err", err)
-		return dedupRecord{}, dedupLookupFailed, nil
+	var (
+		rec       dedupRecord
+		found     bool
+		malformed error
+		lacking   []network.PeerID // replicas that answered without the record
+	)
+	key := dedupKey(cid)
+	peers, err := n.replicas.readOrder(ctx, key)
+	if err == nil {
+		_, err = n.replicas.until(ctx, key, peers, ProtoDedupGet, payload, func(to network.PeerID, resp []byte) bool {
+			rec, found, malformed = n.decodeDedupGet(resp, cid)
+			if !found && malformed == nil {
+				lacking = append(lacking, to)
+			}
+			return found || malformed != nil
+		})
 	}
+	switch {
+	case malformed != nil:
+		return dedupRecord{}, dedupLookupFailed, malformed
+	case found:
+		n.repairDedup(cid, rec, lacking)
+		return rec, dedupRemoteHit, nil
+	case ctx.Err() != nil:
+		return dedupRecord{}, dedupLookupFailed, ctx.Err()
+	case len(lacking) > 0:
+		return dedupRecord{}, dedupMiss, nil
+	}
+	n.log.Warn("overlay: dedup lookup failed, treating CID as new", "cid", cid, "err", err)
+	return dedupRecord{}, dedupLookupFailed, nil
+}
+
+// decodeDedupGet decodes a DedupGetResponse to a lookup for cid.
+func (n *Node) decodeDedupGet(resp []byte, cid string) (dedupRecord, bool, error) {
 	var msg wirev1.DedupGetResponse
-	if err := unmarshal(d.resp, &msg); err != nil {
-		return dedupRecord{}, dedupLookupFailed, err
+	if err := unmarshal(resp, &msg); err != nil {
+		return dedupRecord{}, false, err
 	}
 	if msg.GetRecord() == nil {
-		return dedupRecord{}, dedupMiss, nil
+		return dedupRecord{}, false, nil
 	}
 	got, rec, err := n.codec.dedupRecord(msg.GetRecord())
 	if err != nil {
-		return dedupRecord{}, dedupLookupFailed, err
+		return dedupRecord{}, false, err
 	}
 	if got != cid {
-		return dedupRecord{}, dedupLookupFailed, fmt.Errorf("overlay: dedup lookup for %q returned %q", cid, got)
+		return dedupRecord{}, false, fmt.Errorf("overlay: dedup lookup for %q returned %q", cid, got)
 	}
-	return rec, dedupRemoteHit, nil
+	return rec, true, nil
+}
+
+// repairDedup stores a found record at the replicas that answered without
+// it, in the background and best effort (one attempt each), so that a
+// replica that took a departed member's place learns the record from the
+// first lookup that finds it elsewhere.
+func (n *Node) repairDedup(cid string, rec dedupRecord, lacking []network.PeerID) {
+	if len(lacking) == 0 {
+		return
+	}
+	payload, err := proto.Marshal(&wirev1.DedupPutRequest{Record: n.codec.wireDedupRecord(cid, rec)})
+	if err != nil {
+		n.log.Warn("overlay: encode dedup record", "cid", cid, "err", err)
+		return
+	}
+	n.life.spawn(func(ctx context.Context) {
+		for _, to := range lacking {
+			if _, err := n.replicas.send(ctx, to, ProtoDedupPut, payload); err != nil {
+				n.log.Debug("overlay: repair dedup record", "cid", cid, "to", to, "err", err)
+			}
+		}
+	})
 }
 
 // registerOrigin adds the local peer to the origins of cid at its leaf, in
@@ -165,9 +217,11 @@ func (n *Node) handleDedupPut(_ context.Context, _ network.PeerID, payload []byt
 	return nil, nil
 }
 
-// handleOrigin serves ProtoOrigin. An unknown leaf or CID is an error, so
-// that the sender tries the next replica; a change is replicated by SYNC.
-func (n *Node) handleOrigin(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+// handleOrigin serves ProtoOrigin. A leaf this peer holds no state for is
+// first pulled from the other replicas; a leaf or CID unknown even then is
+// an error, so that the sender tries the next replica. A change is
+// replicated by SYNC.
+func (n *Node) handleOrigin(ctx context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
 	var req wirev1.AddOriginRequest
 	if err := unmarshal(payload, &req); err != nil {
 		return nil, err
@@ -185,6 +239,10 @@ func (n *Node) handleOrigin(_ context.Context, _ network.PeerID, payload []byte)
 	}
 
 	h := n.store.get(leaf)
+	if h == nil {
+		n.pull(ctx, ref{key: leaf, depth: n.codec.depth})
+		h = n.store.get(leaf)
+	}
 	if h == nil || h.ref.depth != n.codec.depth {
 		return nil, fmt.Errorf("overlay: leaf %s not hosted", leaf)
 	}

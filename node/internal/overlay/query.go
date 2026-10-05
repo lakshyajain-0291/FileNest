@@ -164,12 +164,17 @@ func (n *Node) handleQuery(_ context.Context, _ network.PeerID, payload []byte) 
 }
 
 // evaluate processes one branch at this peer. A node it holds no state for
-// is an empty subtree (a genesis root nothing was indexed under), a leaf
+// is first pulled from the other replicas; if none holds it either, it is
+// an empty subtree (a genesis root nothing was indexed under). A leaf
 // answers with its matches, and a routing node forwards to the children
 // that pass the pruning test with lambda_{d+1}. Whatever credit is not
 // forwarded goes back to the client, so only leaves and dead ends reply.
 func (n *Node) evaluate(ctx context.Context, b branch) {
 	h := n.store.get(b.target.key)
+	if h == nil {
+		n.pull(ctx, b.target)
+		h = n.store.get(b.target.key)
+	}
 	if h == nil || h.ref.depth != b.target.depth {
 		n.traceEval(b, false, 0, 0, 0)
 		n.reply(ctx, b, nil, b.credit, 0)

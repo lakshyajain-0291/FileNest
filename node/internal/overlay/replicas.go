@@ -106,7 +106,7 @@ func (r replicaSet) read(ctx context.Context, key []byte, p network.Protocol, pa
 // each makes one attempt to deliver payload to every replica except skip,
 // concurrently, and returns the joined errors. If sent is not nil it is
 // called, concurrently, with the outcome of every attempt.
-func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p network.Protocol, payload []byte, sent func(to network.PeerID, err error)) error {
+func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p network.Protocol, payload []byte, sent func(to network.PeerID, resp []byte, err error)) error {
 	peers, err := r.writeOrder(ctx, key)
 	if err != nil {
 		return err
@@ -121,9 +121,9 @@ func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p
 			continue
 		}
 		wg.Go(func() {
-			_, err := r.send(ctx, to, p, payload)
+			resp, err := r.send(ctx, to, p, payload)
 			if sent != nil {
-				sent(to, err)
+				sent(to, resp, err)
 			}
 			if err != nil {
 				mu.Lock()
@@ -137,20 +137,31 @@ func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p
 }
 
 // first tries peers, the replica set of key, in order until one
-// acknowledges. Each failed attempt that is followed by another is traced
-// as replica.failover with its 1-based attempt number.
+// acknowledges.
 func (r replicaSet) first(ctx context.Context, key []byte, peers []network.PeerID, p network.Protocol, payload []byte) (delivery, error) {
+	return r.until(ctx, key, peers, p, payload, func(network.PeerID, []byte) bool { return true })
+}
+
+// until tries peers, the replica set of key, in order until one answers
+// with a response that settles reports as final; an answer that does not
+// settle (a replica without the requested record) moves on like a failure,
+// but is not one. Each failed attempt that is followed by another is
+// traced as replica.failover with its 1-based attempt number.
+func (r replicaSet) until(ctx context.Context, key []byte, peers []network.PeerID, p network.Protocol, payload []byte, settles func(to network.PeerID, resp []byte) bool) (delivery, error) {
 	if len(peers) == 0 {
 		return delivery{}, errNoReplica
 	}
 	var errs []error
 	for i, to := range peers {
 		resp, err := r.send(ctx, to, p, payload)
-		if err == nil {
+		if err == nil && settles(to, resp) {
 			return delivery{resp: resp, to: to, attempts: i + 1}, nil
 		}
 		if ctx.Err() != nil {
 			return delivery{attempts: i + 1}, ctx.Err()
+		}
+		if err == nil {
+			continue
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", to, err))
 		if r.trace != nil && i+1 < len(peers) {

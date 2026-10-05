@@ -147,6 +147,14 @@ order; queries start at `r_j, j ~ π`. The peer that applies a write sends
 `SYNC` deltas (own state + changed child or entry) to the others, which merge
 last-writer-wins by count, so deltas are idempotent and order-tolerant.
 
+Replica sets change when peers leave, join or restart: the DHT then names a
+new member that holds no state for the node. Such a peer must not answer as
+an empty subtree. Whenever it has to act on a node it does not hold (QUERY,
+INDEX, SYNC, ORIGIN), it first pulls the node's full state from the other
+members of the replica set (`/filenest/node/1`) and merges it: lazy
+re-replication. Dedup lookups likewise ask further replicas when one has no
+record.
+
 ### Deduplication (§5.2)
 
 `Deduplicate(cid)` checks `H_p`, then the dedup record at
@@ -193,10 +201,11 @@ modalities (§4.1 allows jointly trained image/text encoders).
 
 ## 7. Known limitations
 
-* **Churn.** State moves only through `SYNC` on writes. When peers join,
-  a key's replica set can gain a member without state, which answers a
-  QUERY as an empty subtree; departures within `k_r − 1` per replica set
-  are tolerated (tested). Re-replication is Phase 3 work.
+* **Churn.** Re-replication is lazy: a new replica-set member pulls a
+  node when an operation first touches it. If more than `k_r − 1` members
+  of a set leave before that happens, the node is lost; a node created
+  partially (when no replica could be reached during the pull) stays
+  partial.
 * **Persistence.** Hosted state is in memory; a restarted peer relies on
   its replicas.
 * **Lookup cost.** Every hop performs a Kademlia lookup for the replica

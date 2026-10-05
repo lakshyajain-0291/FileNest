@@ -27,6 +27,7 @@ type Node struct {
 	replicas replicaSet
 
 	store   *store      // hosted tagging vectors
+	pulls   *pullGroup  // lazy re-replication in flight
 	roots   *rootView   // T_1
 	dirty   *dirtyRoots // depth-1 nodes to gossip
 	notices *noticeBoard
@@ -64,6 +65,7 @@ func New(net network.Network, cfg Config) (*Node, error) {
 			trace:   trace,
 		},
 		store:   newStore(depth),
+		pulls:   newPullGroup(),
 		roots:   newRootView(cfg.Roots),
 		dirty:   &dirtyRoots{},
 		notices: newNoticeBoard(),
@@ -85,6 +87,7 @@ func (n *Node) handlers() map[network.Protocol]network.Handler {
 		ProtoDedupGet: n.handleDedupGet,
 		ProtoDedupPut: n.handleDedupPut,
 		ProtoRootView: n.handleRootView,
+		ProtoNode:     n.handleNode,
 	}
 }
 
