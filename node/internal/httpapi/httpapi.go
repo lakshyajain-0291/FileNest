@@ -5,12 +5,10 @@
 // machines (a thin client's browser or CLI, possible when the node listens
 // on the LAN) must carry a token the operator created; the web UI asks for
 // it once and keeps it in the browser.
-//
-// CONTRACT STUB: workstream U2 (docs/APP_PLAN.md) replaces the body of New;
-// TokenChecker, Options and New's signature are frozen.
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/lakshyajain-0291/FileNest/node/internal/service"
@@ -32,8 +30,72 @@ type Options struct {
 	Version string
 }
 
+// defaultMaxUpload is Options.MaxUploadBytes when it is zero.
+const defaultMaxUpload = 64 << 20
+
 // New returns the handler serving the API under /api/v1/ and the web UI
 // at every other path.
 func New(svc service.API, opts Options) http.Handler {
-	return http.NotFoundHandler()
+	if opts.MaxUploadBytes <= 0 {
+		opts.MaxUploadBytes = defaultMaxUpload
+	}
+	s := &server{
+		svc:    svc,
+		tokens: opts.Tokens,
+		maxUp:  opts.MaxUploadBytes,
+		log:    slog.Default(),
+		cop:    http.NewCrossOriginProtection(),
+	}
+	mux := http.NewServeMux()
+	s.register(mux)
+	mux.Handle("/", newUI(opts.Version, opts.MaxUploadBytes))
+	return withSecurityHeaders(mux)
+}
+
+// server holds what the API handlers need.
+type server struct {
+	svc    service.API
+	tokens TokenChecker
+	maxUp  int64
+	log    *slog.Logger
+	cop    *http.CrossOriginProtection
+}
+
+// contentPattern is the only route that accepts the token as a query
+// parameter: a browser link (Open, Download) cannot send a header.
+const contentPattern = "/api/v1/files/{cid}/content"
+
+// register adds the API routes. Each path also gets a method-less pattern
+// answering 405 in the API's JSON error format (ServeMux's own 405 is plain
+// text), and /api/ answers 404 for unknown paths.
+func (s *server) register(mux *http.ServeMux) {
+	routes := []struct {
+		method, path string
+		handler      http.HandlerFunc
+	}{
+		{http.MethodGet, "/api/v1/status", s.status},
+		{http.MethodGet, "/api/v1/files", s.library},
+		{http.MethodPost, "/api/v1/files", s.add},
+		{http.MethodGet, "/api/v1/search", s.search},
+		{http.MethodGet, "/api/v1/files/{cid}/preview", s.preview},
+		{http.MethodGet, contentPattern, s.content},
+	}
+	allowed := map[string][]string{}
+	var paths []string
+	for _, rt := range routes {
+		mux.Handle(rt.method+" "+rt.path, s.guard(rt.handler, rt.path == contentPattern))
+		if allowed[rt.path] == nil {
+			paths = append(paths, rt.path)
+		}
+		allowed[rt.path] = append(allowed[rt.path], rt.method)
+		if rt.method == http.MethodGet {
+			allowed[rt.path] = append(allowed[rt.path], http.MethodHead)
+		}
+	}
+	for _, p := range paths {
+		mux.Handle(p, s.guard(methodNotAllowed(allowed[p]), false))
+	}
+	mux.Handle("/api/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, codeNotFound, "no such API endpoint")
+	}), false))
 }

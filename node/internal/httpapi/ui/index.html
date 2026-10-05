@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="filenest-version" content="{{VERSION}}">
+  <meta name="filenest-max-upload" content="{{MAX_UPLOAD_BYTES}}">
+  <title>FileNest</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/views.css">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" data-nav>
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M3.5 15a12.5 12.5 0 0 0 25 0"/>
+          <path d="M8 15a8 8 0 0 0 16 0"/>
+          <path d="M12.5 15a3.5 3.5 0 0 0 7 0"/>
+          <circle cx="16" cy="8.5" r="3.2"/>
+        </svg>
+        <span class="wordmark">FileNest</span>
+      </a>
+      <span class="netname" id="netname" hidden></span>
+      <nav class="nav" aria-label="Main">
+        <a href="/" data-nav data-view="search">Search</a>
+        <a href="/add" data-nav data-view="add">Add files</a>
+        <a href="/library" data-nav data-view="library">Library</a>
+        <a href="/network" data-nav data-view="network">Network</a>
+      </nav>
+      <a class="pulse" id="pulse" href="/network" data-nav data-state="pending">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span id="pulse-text">Connecting</span>
+      </a>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <footer class="foot">
+    <span>FileNest <span class="num" id="version"></span></span>
+    <button type="button" class="linklike" id="forget" hidden>Forget access token</button>
+  </footer>
+  <noscript><p class="noscript">FileNest's interface needs JavaScript. The command line (<code>filenest search</code>) works without it.</p></noscript>
+</body>
+</html>
