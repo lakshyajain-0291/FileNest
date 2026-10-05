@@ -22,6 +22,7 @@ type Node struct {
 	net      network.Network
 	cfg      Config
 	log      *slog.Logger
+	trace    *slog.Logger // nil when tracing is disabled
 	codec    codec
 	replicas replicaSet
 
@@ -47,10 +48,12 @@ func New(net network.Network, cfg Config) (*Node, error) {
 		return nil, err
 	}
 	depth := cfg.Schedule.MaxDepth()
+	trace := newTrace(cfg.Trace, net.Self())
 	return &Node{
 		net:   net,
 		cfg:   cfg,
 		log:   cfg.Logger,
+		trace: trace,
 		codec: codec{dim: cfg.Dimension, depth: depth},
 		replicas: replicaSet{
 			net:     net,
@@ -58,6 +61,7 @@ func New(net network.Network, cfg Config) (*Node, error) {
 			weights: cfg.ReadWeights,
 			timeout: cfg.AckTimeout,
 			draw:    rand.Float64,
+			trace:   trace,
 		},
 		store:   newStore(depth),
 		roots:   newRootView(cfg.Roots),

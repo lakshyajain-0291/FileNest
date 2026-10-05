@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"math/big"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -16,23 +17,13 @@ import (
 // search implements Search (paper Sections 4.7 and 5.3): the pruning test
 // over the local root view, QUERY to every passing root, then collection of
 // the RESULTs until the credit handed out has come back.
-func (n *Node) search(ctx context.Context, q Query) (SearchResult, error) {
+func (n *Node) search(ctx context.Context, q Query) (res SearchResult, err error) {
 	beta, shrink, err := n.searchParameters(q)
 	if err != nil {
 		return SearchResult{}, err
 	}
 	if !n.life.running() {
 		return SearchResult{}, errNotRunning
-	}
-
-	var active []hierarchy.Candidate
-	for _, c := range n.roots.candidates() {
-		if hierarchy.Explore(q.Embedding, beta, shrink[0], c.Centroid) {
-			active = append(active, c)
-		}
-	}
-	if len(active) == 0 {
-		return SearchResult{Complete: true}, nil
 	}
 
 	b := branch{
@@ -42,7 +33,28 @@ func (n *Node) search(ctx context.Context, q Query) (SearchResult, error) {
 		shrink:    shrink,
 		credit:    big.NewRat(1, 1),
 	}
+	// Drawn before the pruning test so that a search exploring no root is
+	// traced under an ID too.
 	rand.Read(b.id[:]) // never fails (crypto/rand)
+	roots := n.roots.candidates()
+	var active []hierarchy.Candidate
+	for _, c := range roots {
+		if hierarchy.Explore(q.Embedding, beta, shrink[0], c.Centroid) {
+			active = append(active, c)
+		}
+	}
+	if n.trace != nil {
+		start := time.Now()
+		n.trace.Info("query.begin", "query", b.id.String(), "explored", len(active), "total", len(roots), "radius", beta)
+		defer func() {
+			n.trace.Info("query.done", "query", b.id.String(), "complete", res.Complete, "failed", res.FailedBranches,
+				"results", len(res.Matches), "ms", millis(time.Since(start)))
+		}()
+	}
+	if len(active) == 0 {
+		return SearchResult{Complete: true}, nil
+	}
+
 	col := newCollector()
 	n.queries.add(b.id, col)
 	defer n.queries.remove(b.id)
@@ -98,8 +110,13 @@ func (n *Node) forward(ctx context.Context, b branch, d int, active []hierarchy.
 		b.target = ref{key: c.Key, depth: d}
 		payload, err := proto.Marshal(b.wire())
 		wg.Go(func() {
+			var del delivery
 			if err == nil {
-				_, err = n.replicas.read(ctx, c.Key[:], ProtoQuery, payload)
+				del, err = n.replicas.read(ctx, c.Key[:], ProtoQuery, payload)
+			}
+			if n.trace != nil {
+				n.trace.Info("query.forward", "query", b.id.String(), "node", c.Key.String(), "depth", d,
+					"to", string(del.to), "attempts", del.attempts, "ok", err == nil)
 			}
 			if err != nil {
 				n.log.Debug("overlay: forward query", "node", c.Key, "err", err)
@@ -148,6 +165,7 @@ func (n *Node) handleQuery(_ context.Context, _ network.PeerID, payload []byte) 
 func (n *Node) evaluate(ctx context.Context, b branch) {
 	h := n.store.get(b.target.key)
 	if h == nil || h.ref.depth != b.target.depth {
+		n.traceEval(b, false, 0, 0, 0)
 		n.reply(ctx, b, nil, b.credit, 0)
 		return
 	}
@@ -156,11 +174,14 @@ func (n *Node) evaluate(ctx context.Context, b branch) {
 	if d == n.codec.depth {
 		matches := h.matches(b.embedding, b.beta)
 		h.mu.Unlock()
+		n.traceEval(b, true, 0, 0, len(matches))
 		n.reply(ctx, b, matches, b.credit, 0)
 		return
 	}
 	active := h.explore(b.embedding, b.beta, b.shrink[d]) // lambda_{d+1}
+	children := len(h.children)
 	h.mu.Unlock()
+	n.traceEval(b, true, len(active), children, 0)
 
 	if len(active) == 0 {
 		n.reply(ctx, b, nil, b.credit, 0)
@@ -168,6 +189,16 @@ func (n *Node) evaluate(ctx context.Context, b branch) {
 	}
 	if share, failed := n.forward(ctx, b, d+1, active); failed > 0 {
 		n.reply(ctx, b, nil, times(share, failed), failed)
+	}
+}
+
+// traceEval records how this peer evaluated branch b: whether it hosts the
+// target node, how many of its children (total) passed the pruning test
+// (explored), and at a leaf how many entries matched.
+func (n *Node) traceEval(b branch, hosted bool, explored, total, matches int) {
+	if n.trace != nil {
+		n.trace.Info("query.eval", "query", b.id.String(), "node", b.target.key.String(), "depth", b.target.depth,
+			"client", string(b.client), "hosted", hosted, "explored", explored, "total", total, "matches", matches)
 	}
 }
 
@@ -192,7 +223,7 @@ func (n *Node) reply(ctx context.Context, b branch, matches []Match, credit *big
 // handleResult serves ProtoResult: it hands the result to the collector of
 // its search. Results of unknown or finished searches are acknowledged and
 // dropped; malformed or excess credit is rejected.
-func (n *Node) handleResult(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+func (n *Node) handleResult(_ context.Context, from network.PeerID, payload []byte) ([]byte, error) {
 	var msg wirev1.QueryResult
 	if err := unmarshal(payload, &msg); err != nil {
 		return nil, err
@@ -200,6 +231,13 @@ func (n *Node) handleResult(_ context.Context, _ network.PeerID, payload []byte)
 	in, err := n.codec.queryResult(&msg)
 	if err != nil {
 		return nil, err
+	}
+	// Traced before delivery, which may end the search, so that a RESULT
+	// precedes the query.done it causes; a RESULT arriving after its search
+	// returned is traced too.
+	if n.trace != nil {
+		n.trace.Info("query.result", "query", in.id.String(), "from", string(from), "matches", len(in.matches),
+			"credit", in.credit.RatString(), "failed", in.failed)
 	}
 	col := n.queries.get(in.id)
 	if col == nil {

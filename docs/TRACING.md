@@ -19,7 +19,10 @@ Every record is a `log/slog` JSON record:
 * Keys of tagging vectors (`node`, `root`, `leaf`, `key`) are full lowercase
   hex (64 characters); query IDs (`query`) are lowercase hex (32
   characters); peers are peer-ID strings.
-* `ms` is a duration in milliseconds (float); `err` is an error message.
+* `ms` is a duration in milliseconds (float); `err` is an error message;
+  `credit` is an exact rational string as on the wire (`"1"`, `"1/12"`).
+* `to` always names the remote peer a message went to (or was attempted
+  to); `attempts` counts attempts made, including when all failed.
 * Attributes not listed for an event are never emitted; listed attributes
   are always emitted.
 
@@ -50,7 +53,7 @@ Every record is a `log/slog` JSON record:
 
 | Event | Emitted by | Attributes |
 |---|---|---|
-| `replica.failover` | sender, when an attempt fails and another replica is tried | `proto`, `key`, `peer` (failed replica), `attempt`, `err` |
+| `replica.failover` | sender, when an attempt fails and another replica is tried | `proto`, `key`, `to` (the replica that failed), `attempt` (1-based), `err` |
 | `sync.send` | primary, per replica | `node`, `depth`, `to`, `ok` |
 | `sync.apply` | replica, after merging | `node`, `depth`, `from` |
 

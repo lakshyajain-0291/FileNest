@@ -2,8 +2,10 @@ package overlay
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -27,6 +29,17 @@ type replicaSet struct {
 	weights []float64      // pi over replica positions, len k_r
 	timeout time.Duration  // tau
 	draw    func() float64 // uniform on [0, 1)
+	trace   *slog.Logger   // receives replica.failover; nil disables
+}
+
+// delivery is the outcome of delivering a message to a replica set: the
+// response of the replica that acknowledged, which replica that was (empty
+// if none did) and the number of attempts made, which is also reported
+// when the delivery fails.
+type delivery struct {
+	resp     []byte
+	to       network.PeerID
+	attempts int
 }
 
 // errNoReplica reports an empty replica set (the locator knows no peer).
@@ -72,27 +85,28 @@ func pick(w []float64, u float64) int {
 }
 
 // write delivers payload to the first replica in write order that
-// acknowledges and returns its response.
-func (r replicaSet) write(ctx context.Context, key []byte, p network.Protocol, payload []byte) ([]byte, error) {
+// acknowledges.
+func (r replicaSet) write(ctx context.Context, key []byte, p network.Protocol, payload []byte) (delivery, error) {
 	peers, err := r.writeOrder(ctx, key)
 	if err != nil {
-		return nil, err
+		return delivery{}, err
 	}
-	return r.first(ctx, peers, p, payload)
+	return r.first(ctx, key, peers, p, payload)
 }
 
 // read is write in read order.
-func (r replicaSet) read(ctx context.Context, key []byte, p network.Protocol, payload []byte) ([]byte, error) {
+func (r replicaSet) read(ctx context.Context, key []byte, p network.Protocol, payload []byte) (delivery, error) {
 	peers, err := r.readOrder(ctx, key)
 	if err != nil {
-		return nil, err
+		return delivery{}, err
 	}
-	return r.first(ctx, peers, p, payload)
+	return r.first(ctx, key, peers, p, payload)
 }
 
 // each makes one attempt to deliver payload to every replica except skip,
-// concurrently, and returns the joined errors.
-func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p network.Protocol, payload []byte) error {
+// concurrently, and returns the joined errors. If sent is not nil it is
+// called, concurrently, with the outcome of every attempt.
+func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p network.Protocol, payload []byte, sent func(to network.PeerID, err error)) error {
 	peers, err := r.writeOrder(ctx, key)
 	if err != nil {
 		return err
@@ -107,7 +121,11 @@ func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p
 			continue
 		}
 		wg.Go(func() {
-			if _, err := r.send(ctx, to, p, payload); err != nil {
+			_, err := r.send(ctx, to, p, payload)
+			if sent != nil {
+				sent(to, err)
+			}
+			if err != nil {
 				mu.Lock()
 				errs = append(errs, fmt.Errorf("%s: %w", to, err))
 				mu.Unlock()
@@ -118,23 +136,29 @@ func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p
 	return errors.Join(errs...)
 }
 
-// first tries peers in order until one acknowledges.
-func (r replicaSet) first(ctx context.Context, peers []network.PeerID, p network.Protocol, payload []byte) ([]byte, error) {
+// first tries peers, the replica set of key, in order until one
+// acknowledges. Each failed attempt that is followed by another is traced
+// as replica.failover with its 1-based attempt number.
+func (r replicaSet) first(ctx context.Context, key []byte, peers []network.PeerID, p network.Protocol, payload []byte) (delivery, error) {
 	if len(peers) == 0 {
-		return nil, errNoReplica
+		return delivery{}, errNoReplica
 	}
 	var errs []error
-	for _, to := range peers {
+	for i, to := range peers {
 		resp, err := r.send(ctx, to, p, payload)
 		if err == nil {
-			return resp, nil
+			return delivery{resp: resp, to: to, attempts: i + 1}, nil
 		}
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return delivery{attempts: i + 1}, ctx.Err()
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", to, err))
+		if r.trace != nil && i+1 < len(peers) {
+			r.trace.Info("replica.failover", "proto", string(p), "key", hex.EncodeToString(key),
+				"to", string(to), "attempt", i+1, "err", err)
+		}
 	}
-	return nil, fmt.Errorf("overlay: no replica acknowledged %s: %w", p, errors.Join(errs...))
+	return delivery{attempts: len(peers)}, fmt.Errorf("overlay: no replica acknowledged %s: %w", p, errors.Join(errs...))
 }
 
 // send makes one attempt, bounded by tau.

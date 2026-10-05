@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -28,15 +29,21 @@ func (n *Node) index(ctx context.Context, cid string, e hierarchy.Vector) (hiera
 	}
 
 	st := decide(n.cfg.Schedule, 1, e, n.roots.candidates())
+	root := ref{key: st.key, depth: 1}
 	payload, err := proto.Marshal(&wirev1.IndexRequest{
 		Cid:       cid,
 		Embedding: e,
 		Origin:    string(n.net.Self()),
-		Target:    wireState(ref{key: st.key, depth: 1}, st.before),
+		Target:    wireState(root, st.before),
 		Create:    st.create,
 	})
 	if err != nil {
 		return hierarchy.Key{}, err
+	}
+	var start time.Time
+	if n.trace != nil {
+		start = time.Now()
+		n.trace.Info("index.begin", "cid", cid, "root", st.key.String(), "create", st.create)
 	}
 	if st.create {
 		// Gossip the new root at once rather than at the next publication,
@@ -48,13 +55,20 @@ func (n *Node) index(ctx context.Context, cid string, e hierarchy.Vector) (hiera
 	notice, stop := n.notices.wait(cid)
 	defer stop()
 	if _, err := n.replicas.write(ctx, st.key[:], ProtoIndex, payload); err != nil {
+		n.traceIndexFail(cid, root, err)
 		return hierarchy.Key{}, fmt.Errorf("overlay: index %s: %w", cid, err)
 	}
 	var leaf hierarchy.Key
 	select {
 	case leaf = <-notice:
 	case <-ctx.Done():
+		// The origin cannot tell which step below the root stalled, so the
+		// record names the root it sent the INDEX to.
+		n.traceIndexFail(cid, root, ctx.Err())
 		return hierarchy.Key{}, ctx.Err()
+	}
+	if n.trace != nil {
+		n.trace.Info("index.done", "cid", cid, "leaf", leaf.String(), "ms", millis(time.Since(start)))
 	}
 
 	n.seen.put(cid, seenCID{leaf: leaf, isOrigin: true})
@@ -93,7 +107,7 @@ func decide(s hierarchy.Schedule, d int, e hierarchy.Vector, cands []hierarchy.C
 // handleIndex serves ProtoIndex. The write is applied under the node's lock
 // before the acknowledgment; replication and the next hop follow
 // asynchronously so that no lock is held across a network call.
-func (n *Node) handleIndex(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+func (n *Node) handleIndex(_ context.Context, from network.PeerID, payload []byte) ([]byte, error) {
 	var req wirev1.IndexRequest
 	if err := unmarshal(payload, &req); err != nil {
 		return nil, err
@@ -102,14 +116,22 @@ func (n *Node) handleIndex(_ context.Context, _ network.PeerID, payload []byte) 
 	if err != nil {
 		return nil, err
 	}
-	delta, next, err := n.applyIndex(in)
+	delta, next, adopted, err := n.applyIndex(in)
 	if err != nil {
 		return nil, err
+	}
+	if n.trace != nil {
+		node := in.target.key.String()
+		n.trace.Info("index.apply", "cid", in.cid, "node", node, "depth", in.target.depth,
+			"create", in.create, "adopted", adopted, "from", string(from))
+		if next == nil {
+			n.trace.Info("index.stored", "cid", in.cid, "node", node, "origin", string(in.origin))
+		}
 	}
 	if in.target.depth == 1 {
 		n.dirty.mark(in.target.key)
 	}
-	ok := n.life.spawn(func(ctx context.Context) { n.replicate(ctx, in.target.key, delta) }) &&
+	ok := n.life.spawn(func(ctx context.Context) { n.replicate(ctx, in.target, delta) }) &&
 		n.life.spawn(func(ctx context.Context) { n.advance(ctx, in, next) })
 	if !ok {
 		return nil, errNotRunning
@@ -120,17 +142,18 @@ func (n *Node) handleIndex(_ context.Context, _ network.PeerID, payload []byte) 
 // applyIndex applies an INDEX to the target node: create it (on create) or
 // adopt the sender's state for it (if unknown), absorb the embedding, and
 // then either store the entry (leaf) or apply the creation rule over the
-// children. It returns the SYNC delta and, at a routing node, the step that
-// the next hop must take.
-func (n *Node) applyIndex(in indexInput) (*wirev1.SyncRequest, *step, error) {
+// children. It returns the SYNC delta, at a routing node the step that the
+// next hop must take, and whether the node's state was adopted.
+func (n *Node) applyIndex(in indexInput) (delta *wirev1.SyncRequest, next *step, adopted bool, err error) {
 	init := in.state
 	if in.create {
 		init = hierarchy.NewCentroid(in.embedding)
 	}
 	h, created := n.store.getOrCreate(in.target, init)
 	if h.ref.depth != in.target.depth {
-		return nil, nil, invalidf("node %s is at depth %d, not %d", in.target.key, h.ref.depth, in.target.depth)
+		return nil, nil, false, invalidf("node %s is at depth %d, not %d", in.target.key, h.ref.depth, in.target.depth)
 	}
+	adopted = created && !in.create
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -139,18 +162,18 @@ func (n *Node) applyIndex(in indexInput) (*wirev1.SyncRequest, *step, error) {
 	if !(in.create && created) {
 		h.state = h.state.Absorb(in.embedding)
 	}
-	delta := &wirev1.SyncRequest{Node: wireState(h.ref, h.state)}
+	delta = &wirev1.SyncRequest{Node: wireState(h.ref, h.state)}
 
 	if h.ref.depth == n.codec.depth {
 		e, _ := h.mergeEntry(in.cid, entry{embedding: in.embedding, origins: []network.PeerID{in.origin}})
 		delta.Change = &wirev1.SyncRequest_Entry{Entry: wireEntry(in.cid, e)}
-		return delta, nil, nil
+		return delta, nil, adopted, nil
 	}
 	d := h.ref.depth + 1
 	st := decide(n.cfg.Schedule, d, in.embedding, h.children)
 	h.putChild(st.key, st.after)
 	delta.Change = &wirev1.SyncRequest_Child{Child: wireState(ref{key: st.key, depth: d}, st.after)}
-	return delta, &st, nil
+	return delta, &st, adopted, nil
 }
 
 // advance continues an applied INDEX: to the chosen child's replica set,
@@ -161,18 +184,34 @@ func (n *Node) advance(ctx context.Context, in indexInput, next *step) {
 		n.notifyOrigin(ctx, in)
 		return
 	}
+	child := ref{key: next.key, depth: in.target.depth + 1}
 	payload, err := proto.Marshal(&wirev1.IndexRequest{
 		Cid:       in.cid,
 		Embedding: in.embedding,
 		Origin:    string(in.origin),
-		Target:    wireState(ref{key: next.key, depth: in.target.depth + 1}, next.before),
+		Target:    wireState(child, next.before),
 		Create:    next.create,
 	})
+	var d delivery
 	if err == nil {
-		_, err = n.replicas.write(ctx, next.key[:], ProtoIndex, payload)
+		d, err = n.replicas.write(ctx, next.key[:], ProtoIndex, payload)
 	}
 	if err != nil {
 		n.log.Warn("overlay: forward index", "cid", in.cid, "child", next.key, "err", err)
+		n.traceIndexFail(in.cid, child, err)
+		return
+	}
+	if n.trace != nil {
+		n.trace.Info("index.forward", "cid", in.cid, "node", next.key.String(), "depth", child.depth,
+			"create", next.create, "to", string(d.to), "attempts", d.attempts)
+	}
+}
+
+// traceIndexFail records that no replica of node r acknowledged the INDEX
+// of cid, or that the origin stopped waiting for the leaf's notice.
+func (n *Node) traceIndexFail(cid string, r ref, err error) {
+	if n.trace != nil {
+		n.trace.Info("index.fail", "cid", cid, "node", r.key.String(), "depth", r.depth, "err", err)
 	}
 }
 

@@ -104,21 +104,21 @@ func TestFailoverAfterAckTimeout(t *testing.T) {
 	order := []network.PeerID{silent.Self(), refusing.Self(), healthy.Self()}
 
 	start := time.Now()
-	resp, err := rs.first(t.Context(), order, proto, nil)
+	d, err := rs.first(t.Context(), nil, order, proto, nil)
 	elapsed := time.Since(start)
-	if err != nil || string(resp) != "ack" {
-		t.Fatalf("first = %q, %v; want ack", resp, err)
+	if err != nil || string(d.resp) != "ack" {
+		t.Fatalf("first = %q, %v; want ack", d.resp, err)
 	}
 	if elapsed < tau {
 		t.Errorf("answered after %v, before tau = %v elapsed on the silent replica", elapsed, tau)
 	}
 
-	_, err = rs.first(t.Context(), order[:2], proto, nil)
+	_, err = rs.first(t.Context(), nil, order[:2], proto, nil)
 	var remote *network.RemoteError
 	if !errors.As(err, &remote) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("all replicas failing: error = %v, want both failures joined", err)
 	}
-	if _, err := rs.first(t.Context(), nil, proto, nil); !errors.Is(err, errNoReplica) {
+	if _, err := rs.first(t.Context(), nil, nil, proto, nil); !errors.Is(err, errNoReplica) {
 		t.Errorf("empty replica set: error = %v, want errNoReplica", err)
 	}
 }

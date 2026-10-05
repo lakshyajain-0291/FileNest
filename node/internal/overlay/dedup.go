@@ -21,6 +21,17 @@ func dedupKey(cid string) []byte {
 	return k[:]
 }
 
+// dedupResult is how Deduplicate resolved a CID; the values are those of
+// the result attribute of the dedup.check trace event.
+type dedupResult string
+
+const (
+	dedupLocalHit     dedupResult = "local-hit"     // found in H_p
+	dedupRemoteHit    dedupResult = "remote-hit"    // dedup record found
+	dedupMiss         dedupResult = "miss"          // no dedup record
+	dedupLookupFailed dedupResult = "lookup-failed" // no usable answer
+)
+
 // deduplicate implements Deduplicate: H_p first, then the dedup record.
 func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
 	if err := validCID(cid); err != nil {
@@ -30,9 +41,12 @@ func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
 		return false, errNotRunning
 	}
 	s, ok := n.seen.get(cid)
-	if !ok {
-		rec, found, err := n.lookupDedup(ctx, cid)
-		if err != nil || !found {
+	if ok {
+		n.traceDedupCheck(cid, dedupLocalHit)
+	} else {
+		rec, result, err := n.lookupDedup(ctx, cid)
+		n.traceDedupCheck(cid, result)
+		if result != dedupRemoteHit {
 			return false, err
 		}
 		s = seenCID{leaf: rec.leaf, isOrigin: rec.firstOrigin == n.net.Self()}
@@ -44,39 +58,46 @@ func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
 	return true, nil
 }
 
+func (n *Node) traceDedupCheck(cid string, result dedupResult) {
+	if n.trace != nil {
+		n.trace.Info("dedup.check", "cid", cid, "result", string(result))
+	}
+}
+
 // lookupDedup asks the dedup key's replica set, in read order, for the
 // record of cid. Deduplication only gates indexing, and indexing a CID
 // twice is safe (the leaf unions origins, the client merges by CID), so a
-// replica set that cannot be reached means "not found" rather than an
-// error; only the caller's own cancellation is returned.
-func (n *Node) lookupDedup(ctx context.Context, cid string) (dedupRecord, bool, error) {
+// replica set that cannot be reached is a failed lookup without an error,
+// which Deduplicate treats as "not found"; only the caller's own
+// cancellation and malformed answers are returned as errors.
+func (n *Node) lookupDedup(ctx context.Context, cid string) (dedupRecord, dedupResult, error) {
 	payload, err := proto.Marshal(&wirev1.DedupGetRequest{Cid: cid})
 	if err != nil {
-		return dedupRecord{}, false, err
+		return dedupRecord{}, dedupLookupFailed, err
 	}
-	resp, err := n.replicas.read(ctx, dedupKey(cid), ProtoDedupGet, payload)
+	d, err := n.replicas.read(ctx, dedupKey(cid), ProtoDedupGet, payload)
 	if err != nil {
 		if ctx.Err() != nil {
-			return dedupRecord{}, false, ctx.Err()
+			return dedupRecord{}, dedupLookupFailed, ctx.Err()
 		}
 		n.log.Warn("overlay: dedup lookup failed, treating CID as new", "cid", cid, "err", err)
-		return dedupRecord{}, false, nil
+		return dedupRecord{}, dedupLookupFailed, nil
 	}
 	var msg wirev1.DedupGetResponse
-	if err := unmarshal(resp, &msg); err != nil {
-		return dedupRecord{}, false, err
+	if err := unmarshal(d.resp, &msg); err != nil {
+		return dedupRecord{}, dedupLookupFailed, err
 	}
 	if msg.GetRecord() == nil {
-		return dedupRecord{}, false, nil
+		return dedupRecord{}, dedupMiss, nil
 	}
 	got, rec, err := n.codec.dedupRecord(msg.GetRecord())
 	if err != nil {
-		return dedupRecord{}, false, err
+		return dedupRecord{}, dedupLookupFailed, err
 	}
 	if got != cid {
-		return dedupRecord{}, false, fmt.Errorf("overlay: dedup lookup for %q returned %q", cid, got)
+		return dedupRecord{}, dedupLookupFailed, fmt.Errorf("overlay: dedup lookup for %q returned %q", cid, got)
 	}
-	return rec, true, nil
+	return rec, dedupRemoteHit, nil
 }
 
 // registerOrigin adds the local peer to the origins of cid at its leaf, in
@@ -106,7 +127,7 @@ func (n *Node) publishDedupRecord(ctx context.Context, cid string, leaf hierarch
 	rec := dedupRecord{leaf: leaf, firstOrigin: n.net.Self()}
 	payload, err := proto.Marshal(&wirev1.DedupPutRequest{Record: n.codec.wireDedupRecord(cid, rec)})
 	if err == nil {
-		err = n.replicas.each(ctx, dedupKey(cid), "", ProtoDedupPut, payload)
+		err = n.replicas.each(ctx, dedupKey(cid), "", ProtoDedupPut, payload, nil)
 	}
 	if err != nil {
 		n.log.Warn("overlay: publish dedup record", "cid", cid, "err", err)
@@ -179,7 +200,13 @@ func (n *Node) handleOrigin(_ context.Context, _ network.PeerID, payload []byte)
 	}
 	h.mu.Unlock()
 
-	if changed && !n.life.spawn(func(ctx context.Context) { n.replicate(ctx, leaf, delta) }) {
+	if !changed {
+		return nil, nil // the origin was known: nothing added or traced
+	}
+	if n.trace != nil {
+		n.trace.Info("dedup.origin", "cid", req.GetCid(), "leaf", leaf.String(), "origin", string(origin))
+	}
+	if !n.life.spawn(func(ctx context.Context) { n.replicate(ctx, h.ref, delta) }) {
 		return nil, errNotRunning
 	}
 	return nil, nil

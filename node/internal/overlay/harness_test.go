@@ -220,6 +220,13 @@ func testConfig(roots []hierarchy.Vector, replication int) Config {
 // replica sets are final from the first write.
 func newCluster(t *testing.T, size int, cfg Config) *cluster {
 	t.Helper()
+	return newClusterWith(t, size, cfg, func(int, *Config) {})
+}
+
+// newClusterWith is newCluster with configure applied to node i's copy of
+// cfg, for the peer-local parameters.
+func newClusterWith(t *testing.T, size int, cfg Config, configure func(i int, cfg *Config)) *cluster {
+	t.Helper()
 	hub := memnet.NewHub()
 	c := &cluster{cfg: cfg, stopped: make(map[int]bool), counts: newRequestCounts()}
 	for range size {
@@ -227,8 +234,10 @@ func newCluster(t *testing.T, size int, cfg Config) *cluster {
 		c.peers = append(c.peers, p)
 		t.Cleanup(func() { _ = p.Close() })
 	}
-	for _, p := range c.peers {
-		n, err := New(countingNet{Peer: p, counts: c.counts}, cfg)
+	for i, p := range c.peers {
+		local := cfg
+		configure(i, &local)
+		n, err := New(countingNet{Peer: p, counts: c.counts}, local)
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}

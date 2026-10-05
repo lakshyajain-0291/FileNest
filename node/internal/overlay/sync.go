@@ -10,25 +10,31 @@ import (
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 )
 
-// replicate sends a change this peer applied to node key to the other
-// members of its replica set, one attempt each. It runs after the write was
+// replicate sends a change this peer applied to node r to the other members
+// of its replica set, one attempt each. It runs after the write was
 // acknowledged, so propagation never blocks the operation that caused it
 // (paper Section 5.1); a replica that misses a delta catches up with the
 // next one, which carries the node's full state.
-func (n *Node) replicate(ctx context.Context, key hierarchy.Key, delta *wirev1.SyncRequest) {
+func (n *Node) replicate(ctx context.Context, r ref, delta *wirev1.SyncRequest) {
+	var sent func(network.PeerID, error)
+	if n.trace != nil {
+		sent = func(to network.PeerID, err error) {
+			n.trace.Info("sync.send", "node", r.key.String(), "depth", r.depth, "to", string(to), "ok", err == nil)
+		}
+	}
 	payload, err := proto.Marshal(delta)
 	if err == nil {
-		err = n.replicas.each(ctx, key[:], n.net.Self(), ProtoSync, payload)
+		err = n.replicas.each(ctx, r.key[:], n.net.Self(), ProtoSync, payload, sent)
 	}
 	if err != nil {
-		n.log.Debug("overlay: sync", "node", key, "err", err)
+		n.log.Debug("overlay: sync", "node", r.key, "err", err)
 	}
 }
 
 // handleSync serves ProtoSync: it merges the node's state and the changed
 // child by newer, unions entry origins, and creates the node if this peer
 // holds no state for it.
-func (n *Node) handleSync(_ context.Context, _ network.PeerID, payload []byte) ([]byte, error) {
+func (n *Node) handleSync(_ context.Context, from network.PeerID, payload []byte) ([]byte, error) {
 	var req wirev1.SyncRequest
 	if err := unmarshal(payload, &req); err != nil {
 		return nil, err
@@ -66,7 +72,6 @@ func (n *Node) handleSync(_ context.Context, _ network.PeerID, payload []byte) (
 		return nil, invalidf("node %s is at depth %d, not %d", r.key, h.ref.depth, r.depth)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if !created && newer(state, h.state) {
 		h.state = state
 	}
@@ -75,6 +80,11 @@ func (n *Node) handleSync(_ context.Context, _ network.PeerID, payload []byte) (
 		h.mergeEntry(cid, e)
 	case child.depth != 0:
 		h.mergeChild(child.key, childState)
+	}
+	h.mu.Unlock()
+
+	if n.trace != nil {
+		n.trace.Info("sync.apply", "node", r.key.String(), "depth", r.depth, "from", string(from))
 	}
 	return nil, nil
 }

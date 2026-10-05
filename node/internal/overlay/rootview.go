@@ -32,12 +32,16 @@ func newRootView(genesis []hierarchy.Centroid) *rootView {
 	return v
 }
 
-func (v *rootView) merge(key hierarchy.Key, c hierarchy.Centroid) {
+// merge stores c for key if it is unknown or newer, and reports whether it
+// did.
+func (v *rootView) merge(key hierarchy.Key, c hierarchy.Centroid) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if stored, ok := v.roots[key]; !ok || newer(c, stored) {
-		v.roots[key] = c
+	if stored, ok := v.roots[key]; ok && !newer(c, stored) {
+		return false
 	}
+	v.roots[key] = c
+	return true
 }
 
 func (v *rootView) candidates() []hierarchy.Candidate {
@@ -93,6 +97,10 @@ func (n *Node) publishRoot(ctx context.Context, key hierarchy.Key, c hierarchy.C
 	}
 	if err != nil {
 		n.log.Warn("overlay: publish root update", "root", key, "err", err)
+		return
+	}
+	if n.trace != nil {
+		n.trace.Info("root.publish", "root", key.String(), "count", c.Count)
 	}
 }
 
@@ -124,12 +132,14 @@ func (n *Node) onRootUpdate(from network.PeerID, data []byte) {
 		n.log.Debug("overlay: drop root update", "from", from, "err", err)
 		return
 	}
-	if err := n.mergeRoot(msg.GetRoot()); err != nil {
+	if err := n.mergeRoot(from, msg.GetRoot()); err != nil {
 		n.log.Debug("overlay: drop root update", "from", from, "err", err)
 	}
 }
 
-func (n *Node) mergeRoot(w *wirev1.NodeState) error {
+// mergeRoot merges a depth-1 state received from peer from, by gossip or in
+// a snapshot, into the view.
+func (n *Node) mergeRoot(from network.PeerID, w *wirev1.NodeState) error {
 	r, c, err := n.codec.state(w)
 	if err != nil {
 		return err
@@ -137,7 +147,10 @@ func (n *Node) mergeRoot(w *wirev1.NodeState) error {
 	if r.depth != 1 {
 		return invalidf("root at depth %d", r.depth)
 	}
-	n.roots.merge(r.key, c)
+	accepted := n.roots.merge(r.key, c)
+	if n.trace != nil {
+		n.trace.Info("root.merge", "root", r.key.String(), "from", string(from), "accepted", accepted)
+	}
 	return nil
 }
 
@@ -185,7 +198,7 @@ func (n *Node) fetchRootView(ctx context.Context, p network.PeerID, req []byte) 
 		return err
 	}
 	for _, w := range view.GetRoots() {
-		if err := n.mergeRoot(w); err != nil {
+		if err := n.mergeRoot(p, w); err != nil {
 			return err
 		}
 	}
