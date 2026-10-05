@@ -202,8 +202,12 @@ type Config struct {
 	DefaultThreshold float64
 	// MaxFileSize bounds one added file in bytes; 0 means 64 MiB.
 	MaxFileSize int64
-	Version     string
-	Logger      *slog.Logger
+	// Anchor, when set, is called with the CID of every newly indexed file
+	// so that nodes reachable by everyone keep a copy (internal/anchor);
+	// peers that cannot be dialled directly set it.
+	Anchor  func(ctx context.Context, cid string)
+	Version string
+	Logger  *slog.Logger
 }
 
 // Timeouts and sizes of the service's operations.
@@ -260,6 +264,7 @@ type Service struct {
 	network     string
 	threshold   float64
 	maxFileSize int64
+	anchor      func(ctx context.Context, cid string)
 	version     string
 	log         *slog.Logger
 	close       func() error
@@ -324,6 +329,7 @@ func newService(cfg Config, store contentStore, emb textEmbedder) (*Service, err
 		network:     cfg.NetworkName,
 		threshold:   cfg.DefaultThreshold,
 		maxFileSize: cmp.Or(cfg.MaxFileSize, defaultMaxFileSize),
+		anchor:      cfg.Anchor,
 		version:     cfg.Version,
 		log:         cmp.Or(cfg.Logger, slog.Default()),
 	}, nil
@@ -383,6 +389,9 @@ func (s *Service) Add(ctx context.Context, name string, content io.Reader) AddRe
 			return s.failed(res, fmt.Errorf("indexing in the network: %w", err))
 		}
 		res.Status = Indexed
+		if s.anchor != nil {
+			s.anchor(ctx, cid)
+		}
 	}
 
 	entry := LibraryEntry{Name: name, CID: cid, Size: res.Size, Status: res.Status, AddedAt: time.Now().UTC()}

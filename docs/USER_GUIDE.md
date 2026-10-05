@@ -147,10 +147,15 @@ through the network's relay, with the limits described next.
 computer's, or the network's) often stop other computers from connecting
 to a laptop. FileNest then connects through the network's server, so
 searching works and others find what you added. Opening and downloading
-use IPFS, which does not go through the relay: a file that only your
-laptop holds can then fail to open elsewhere ("No node holding this file
-answered"). Allowing FileNest through your firewall on private networks
-fixes this.
+use IPFS, which does not go through the relay, so whenever your laptop
+adds a new file it asks the network's server to keep a copy; others then
+fetch the file from the server, also while your laptop is off. A file
+added just now may need a few seconds before it opens elsewhere. If the
+server was unreachable when you added it, the node's log says "no relay
+node agreed to keep a copy", and the file may fail to open on other
+laptops ("No node holding this file answered") until you add it again.
+Allowing FileNest through your firewall on private networks lets others
+fetch directly from your laptop.
 
 **"Part of the network did not answer; results may be missing."** Some
 nodes that hold part of the search index did not reply in time, usually

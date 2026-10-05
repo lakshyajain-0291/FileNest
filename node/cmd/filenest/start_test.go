@@ -19,6 +19,8 @@ import (
 	"github.com/lakshyajain-0291/FileNest/node/internal/bundle"
 	"github.com/lakshyajain-0291/FileNest/node/internal/daemon"
 	"github.com/lakshyajain-0291/FileNest/node/internal/kubo"
+	"github.com/lakshyajain-0291/FileNest/node/internal/network"
+	"github.com/lakshyajain-0291/FileNest/node/internal/network/memnet"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
 	"github.com/lakshyajain-0291/FileNest/node/internal/service"
 )
@@ -47,15 +49,19 @@ func (f fakeIPFS) APIURL() string      { return "http://127.0.0.1:5001" }
 func (f fakeIPFS) Addresses() []string { return []string{"/ip4/127.0.0.1/tcp/4401/p2p/" + serverID} }
 func (f fakeIPFS) Stop() error         { f.ev.add("stop ipfs"); return nil }
 
+func (f fakeIPFS) Pin(context.Context, string) error { return nil }
+
 type fakePeer struct{ ev *events }
 
-func (f fakePeer) Node() *overlay.Node  { return nil }
-func (f fakePeer) PeerID() string       { return serverID }
-func (f fakePeer) Addrs() []string      { return []string{"/ip4/127.0.0.1/tcp/4001/p2p/" + serverID} }
-func (f fakePeer) Peers() []string      { return nil }
-func (f fakePeer) APIAddr() net.Addr    { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7070} }
-func (f fakePeer) Failed() <-chan error { return nil }
-func (f fakePeer) Close() error         { f.ev.add("close peer"); return nil }
+func (f fakePeer) Node() *overlay.Node { return nil }
+
+func (f fakePeer) Network() network.Network { return memnet.NewHub().Join() }
+func (f fakePeer) PeerID() string           { return serverID }
+func (f fakePeer) Addrs() []string          { return []string{"/ip4/127.0.0.1/tcp/4001/p2p/" + serverID} }
+func (f fakePeer) Peers() []string          { return nil }
+func (f fakePeer) APIAddr() net.Addr        { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7070} }
+func (f fakePeer) Failed() <-chan error     { return nil }
+func (f fakePeer) Close() error             { f.ev.add("close peer"); return nil }
 
 type fakeService struct {
 	service.API // unused methods; the HTTP handler is not exercised here
@@ -145,6 +151,9 @@ func TestPlanStartLaptop(t *testing.T) {
 	if plan.peer.Overlay.Model != "test-model" {
 		t.Errorf("overlay config not from the bundle's genesis: %+v", plan.peer.Overlay)
 	}
+	if want := []network.PeerID{"12D3KooWOther"}; plan.anchorServe || !slices.Equal(plan.anchors, want) {
+		t.Errorf("anchor serve %v, anchors %q; want a laptop anchoring at its relays %q", plan.anchorServe, plan.anchors, want)
+	}
 }
 
 func TestPlanStartServer(t *testing.T) {
@@ -160,6 +169,9 @@ func TestPlanStartServer(t *testing.T) {
 	}
 	if len(p.Relays) != 0 || !p.RelayService || p.MDNSService != "" || len(p.Bootstrap) != 2 {
 		t.Errorf("server p2p config = %+v, want no relays, the relay service and the whole bootstrap", p)
+	}
+	if !plan.anchorServe || len(plan.anchors) != 0 {
+		t.Errorf("anchor serve %v, anchors %q; want a relay node serving anchors", plan.anchorServe, plan.anchors)
 	}
 	if plan.ipfs.SwarmListen != "/ip4/192.0.2.10/tcp/4401" || plan.httpAddr != ":7080" ||
 		plan.uiURL != "http://127.0.0.1:7080" {
@@ -256,7 +268,7 @@ func TestStartNodeWiresService(t *testing.T) {
 		t.Fatal(err)
 	}
 	if svcCfg.IPFSAPI != "http://127.0.0.1:5001" || svcCfg.Peers == nil || svcCfg.Addresses == nil ||
-		svcCfg.Embedder != "192.0.2.10:50051" {
+		svcCfg.Embedder != "192.0.2.10:50051" || svcCfg.Anchor == nil {
 		t.Errorf("service config = %+v", *svcCfg)
 	}
 	if err := n.stop(); err != nil {

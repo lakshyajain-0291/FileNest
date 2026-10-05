@@ -22,6 +22,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -236,13 +237,25 @@ func (p *Process) awaitReady(ctx context.Context) error {
 }
 
 // call POSTs to the RPC command /api/v0/<command> and decodes the JSON
-// answer into out unless out is nil.
+// answer into out unless out is nil; each call is bounded by requestTimeout.
 func (p *Process) call(ctx context.Context, command string, out any) error {
+	return p.do(ctx, p.client, command, out)
+}
+
+// Pin keeps cid in the repository, fetching its blocks from connected peers
+// first. It is bounded only by ctx, since fetching a large file takes long.
+// Anchor nodes (internal/anchor) use it to keep copies of content added by
+// peers that cannot be dialled directly.
+func (p *Process) Pin(ctx context.Context, cid string) error {
+	return p.do(ctx, http.DefaultClient, "pin/add?arg="+url.QueryEscape(cid), nil)
+}
+
+func (p *Process) do(ctx context.Context, client *http.Client, command string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL+"/api/v0/"+command, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

@@ -14,16 +14,19 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 
+	"github.com/lakshyajain-0291/FileNest/node/internal/anchor"
 	"github.com/lakshyajain-0291/FileNest/node/internal/app"
 	"github.com/lakshyajain-0291/FileNest/node/internal/config"
 	"github.com/lakshyajain-0291/FileNest/node/internal/daemon"
 	"github.com/lakshyajain-0291/FileNest/node/internal/httpapi"
 	"github.com/lakshyajain-0291/FileNest/node/internal/kubo"
+	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network/p2p"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
 	"github.com/lakshyajain-0291/FileNest/node/internal/service"
@@ -33,9 +36,12 @@ import (
 // body timeouts only cut off clients that stall for minutes.
 const (
 	httpReadHeaderTimeout = 10 * time.Second
-	httpBodyTimeout       = 10 * time.Minute
-	httpIdleTimeout       = 2 * time.Minute
-	httpMaxHeaderBytes    = 64 << 10
+	// anchorRequestTimeout bounds asking the relays to keep a copy of an
+	// added file; they acknowledge before fetching it.
+	anchorRequestTimeout = 10 * time.Second
+	httpBodyTimeout      = 10 * time.Minute
+	httpIdleTimeout      = 2 * time.Minute
+	httpMaxHeaderBytes   = 64 << 10
 	// httpShutdownGrace bounds how long stopping waits for open requests.
 	httpShutdownGrace = 5 * time.Second
 )
@@ -44,12 +50,14 @@ const (
 type ipfsNode interface {
 	APIURL() string
 	Addresses() []string
+	Pin(ctx context.Context, cid string) error
 	Stop() error
 }
 
 // peerNode is the running peer (*daemon.Daemon).
 type peerNode interface {
 	Node() *overlay.Node
+	Network() network.Network
 	PeerID() string
 	Addrs() []string
 	Peers() []string
@@ -248,11 +256,16 @@ type startPlan struct {
 	peer daemon.Options
 	// service lacks the fields only running nodes provide (Node, Peers,
 	// Addresses, IPFSAPI).
-	service  service.Config
-	http     httpapi.Options
-	httpAddr string
-	uiURL    string
-	ports    []portUse
+	service service.Config
+	// anchorServe makes this node keep copies of content for peers that
+	// cannot be dialled directly (relay nodes); anchors are the peers this
+	// node asks to do so (a laptop's relays). See internal/anchor.
+	anchorServe bool
+	anchors     []network.PeerID
+	http        httpapi.Options
+	httpAddr    string
+	uiURL       string
+	ports       []portUse
 }
 
 // planStart derives the composition from the configuration. selfID is this
@@ -313,9 +326,11 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 			Version:          version,
 			Logger:           logger,
 		},
-		http:     httpapi.Options{Tokens: tokens, Version: version},
-		httpAddr: httpAddr,
-		uiURL:    localURL(s.UIPort),
+		anchorServe: s.PublicIP != "" && s.RelayService,
+		anchors:     anchorsOf(p2pCfg.Relays),
+		http:        httpapi.Options{Tokens: tokens, Version: version},
+		httpAddr:    httpAddr,
+		uiURL:       localURL(s.UIPort),
 		ports: []portUse{
 			{net.JoinHostPort(ip, strconv.Itoa(s.P2PPort)), "--p2p-port"},
 			{net.JoinHostPort(ip, strconv.Itoa(s.IPFSPort)), "--ipfs-port"},
@@ -324,6 +339,20 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 			{httpAddr, "--ui-port"},
 		},
 	}, nil
+}
+
+// anchorsOf returns the peer IDs of relay multiaddrs (ending in
+// /p2p/<id>), each once.
+func anchorsOf(relays []string) []network.PeerID {
+	var out []network.PeerID
+	for _, r := range relays {
+		if i := strings.LastIndex(r, "/p2p/"); i >= 0 {
+			if id := network.PeerID(r[i+len("/p2p/"):]); !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // mdnsService is the mDNS service name of a network. It is derived from the
@@ -386,8 +415,24 @@ func startNode(ctx context.Context, deps dependencies, plan startPlan) (_ *runni
 	}
 	n.push("peer-to-peer node", n.peer.Close)
 
+	if plan.anchorServe {
+		a := anchor.Serve(n.peer.Network(), n.ipfs.Pin, plan.service.Logger)
+		n.push("anchor", a.Close)
+	}
+
 	sc := plan.service
 	sc.Node, sc.Peers, sc.Addresses, sc.IPFSAPI = n.peer.Node(), n.peer.Peers, n.peer.Addrs, n.ipfs.APIURL()
+	if len(plan.anchors) > 0 {
+		net, log := n.peer.Network(), plan.service.Logger
+		sc.Anchor = func(ctx context.Context, cid string) {
+			ctx, cancel := context.WithTimeout(ctx, anchorRequestTimeout)
+			defer cancel()
+			if anchor.Request(ctx, net, plan.anchors, cid, log) == 0 {
+				log.Warn("no relay node agreed to keep a copy; peers that cannot reach this one directly may not open the file",
+					"cid", cid)
+			}
+		}
+	}
 	svc, err := deps.newService(ctx, sc)
 	if err != nil {
 		return nil, fmt.Errorf("start the service: %w", err)

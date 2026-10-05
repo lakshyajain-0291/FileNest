@@ -640,3 +640,27 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		}
 	}
 }
+
+// TestAddAnchorsNewContentOnly checks that the anchor hook is called once
+// for newly indexed content and not for duplicates or failures, which are
+// either already held elsewhere or not stored at all.
+func TestAddAnchorsNewContentOnly(t *testing.T) {
+	var anchored []string
+	e := newEnv(t, func(c *Config) {
+		c.Anchor = func(_ context.Context, cid string) { anchored = append(anchored, cid) }
+	})
+	first := e.add(t, "a.txt", "the space shuttle launched")
+	if first.Status != Indexed {
+		t.Fatalf("first add %+v, want indexed", first)
+	}
+	e.node.duplicate = true // the fake's Deduplicate answers by flag
+	if again := e.add(t, "b.txt", "the space shuttle launched"); again.Status != Duplicate {
+		t.Fatalf("second add %+v, want duplicate", again)
+	}
+	if bad := e.add(t, "c.pdf", "%PDF"); bad.Status != Failed {
+		t.Fatalf("unsupported add %+v, want failed", bad)
+	}
+	if len(anchored) != 1 || anchored[0] != first.CID {
+		t.Fatalf("anchored %v, want [%s]", anchored, first.CID)
+	}
+}

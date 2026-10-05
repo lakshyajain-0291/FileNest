@@ -17,6 +17,7 @@ import (
 
 	nodev1 "github.com/lakshyajain-0291/FileNest/node/gen/filenest/api/node/v1"
 	"github.com/lakshyajain-0291/FileNest/node/internal/api"
+	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network/p2p"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
 )
@@ -104,6 +105,10 @@ func Start(ctx context.Context, opts Options) (_ *Daemon, err error) {
 
 // Node is the running overlay engine.
 func (d *Daemon) Node() *overlay.Node { return d.node }
+
+// Network is the peer's network, for application protocols beside the
+// overlay's (such as internal/anchor).
+func (d *Daemon) Network() network.Network { return d.host }
 
 // PeerID is the local peer's identifier.
 func (d *Daemon) PeerID() string { return string(d.host.Self()) }

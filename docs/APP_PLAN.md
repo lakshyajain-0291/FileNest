@@ -83,6 +83,14 @@ Discovery: bootstrap/relay addresses from the bundle, plus mDNS on the local
 network. Laptops use the bundle's relays (they may be firewalled); servers
 started with `--public` listen on that address and may serve as relays.
 
+Anchoring (`node/internal/anchor`, protocol `/filenest/anchor/1`): IPFS
+does not use the libp2p relays, so a firewalled laptop's content could
+not be fetched by another firewalled laptop. After indexing a *new* file
+(not a duplicate) a laptop asks each of its relays to keep a copy; a relay
+node (`--public` with `--relay-service`) acknowledges at once and pins the
+CID in its own Kubo in the background, fetching it over the connection the
+laptop's Kubo keeps to it. Best effort: the file is indexed either way.
+
 ## Contracts (written first)
 
 | Contract | File |

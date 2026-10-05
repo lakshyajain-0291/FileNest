@@ -122,7 +122,7 @@ func cat(ctx context.Context, p *Process, cid string) ([]byte, error) {
 }
 
 // TestPrivateNetwork runs two managed nodes with the same swarm key, B
-// bootstrapping from A, and fetches on B what was added on A.
+// bootstrapping from A, fetches on B what was added on A, and pins it on B.
 func TestPrivateNetwork(t *testing.T) {
 	binary := testBinary(t)
 	key := make([]byte, 32)
@@ -146,6 +146,12 @@ func TestPrivateNetwork(t *testing.T) {
 	}
 	if !bytes.Equal(got, data) {
 		t.Fatalf("cat on B = %q, want %q", got, data)
+	}
+	if err := b.Pin(ctx, cid); err != nil {
+		t.Fatalf("Pin on B: %v", err)
+	}
+	if err := b.do(ctx, http.DefaultClient, "pin/ls?type=recursive&arg="+url.QueryEscape(cid), nil); err != nil {
+		t.Fatalf("B did not pin %s: %v", cid, err)
 	}
 
 	for name, p := range map[string]*Process{"A": a, "B": b} {
