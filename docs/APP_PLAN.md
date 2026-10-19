@@ -58,7 +58,7 @@ filenest (one binary)
  │                          get, status, token create|list|revoke
  ├─ internal/app           home directory, config, tokens, library file
  ├─ internal/bundle        network bundle format (.fnet)
- ├─ internal/kubo          managed IPFS (Kubo) process: download, private swarm, run
+ ├─ internal/kubo          managed IPFS (Kubo) process: shipped binary (or download), private swarm, run
  ├─ internal/service       the application service: add (extract → IPFS →
  │                          dedup → embed → index), search, preview, open, status
  │   ├─ storage            Kubo RPC client  (port: Store)
@@ -145,6 +145,15 @@ Decisions:
 * **Discovery contract.** The shell never reads the home directory: it asks
   `filenest info --json` for the home, the joined network, the web UI URL,
   whether a node is running (its HTTP API answers) and the log paths.
+* **Nothing else to install.** The release archives and the desktop
+  installer ship Kubo's `ipfs` next to `filenest` (`node/cmd/fetch-kubo`
+  fetches and verifies it at build time); `filenest start` runs that one
+  and downloads only when none is shipped. IPFS is configured on the
+  node's first start, since its private swarm key comes with the network
+  invitation; the desktop app joins when an invitation is opened.
+* **Folders from every client.** `filenest add DIR` (also against a remote
+  node with a token), the web UI (*Choose a folder*, or drop one) and the
+  desktop app add a folder with every file below it, skipping hidden ones.
 * **Event logs on every node.** `filenest start` always writes
   `logs/trace.jsonl` (docs/TRACING.md): the protocol records plus
   application events, stamped with operation IDs that the HTTP API returns

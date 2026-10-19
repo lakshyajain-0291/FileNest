@@ -10,6 +10,7 @@ This branch (`filenest-v2`) is a from-scratch implementation of the paper
 
 * Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 * Development plan and workstreams: [docs/PLAN.md](docs/PLAN.md)
+* Set up a server and laptops: [docs/SETUP.md](docs/SETUP.md); using FileNest: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 
 | Directory | Contents |
 |---|---|

@@ -28,10 +28,12 @@ the release page, and unpack it:
 | Mac with Apple silicon (M1 or later) | `filenest_<version>_darwin_arm64.tar.gz` |
 | Mac with Intel processor | `filenest_<version>_darwin_amd64.tar.gz` |
 
-Each archive holds the `filenest` program (`filenest.exe` on Windows), this
-guide and the licence. Nothing else needs installing: on its first start
-FileNest downloads IPFS (about 40 MB) and checks it against its published
-checksum. `SHA256SUMS` next to the archives lets you check your download
+Each archive holds the `filenest` program (`filenest.exe` on Windows), the
+IPFS program FileNest runs (`ipfs`, `ipfs.exe`), this guide and the
+licences. Nothing else needs installing; keep `filenest` and `ipfs` in the
+same folder. On Windows and with a screen, the desktop app's installer
+(`FileNest Setup <version>.exe`, see *Use the desktop app*) holds both too.
+`SHA256SUMS` next to the archives lets you check your download
 (`sha256sum -c SHA256SUMS --ignore-missing`).
 
 Run the commands below in a terminal (PowerShell on Windows) in the folder
@@ -76,8 +78,10 @@ The web page has four parts:
   with their similarity and a preview. **Open** shows the file in the
   browser; **Download** saves it. **Advanced** sets the similarity
   threshold: lower finds more, looser matches.
-* **Add files**: drop files anywhere on the page, or click
-  **Choose files**. Each file is read, stored in the network's IPFS and
+* **Add files**: drop files or folders anywhere on the page, or click
+  **Choose files** or **Choose a folder**; a folder is added with every
+  file inside it, subfolders included (hidden files and folders are
+  skipped). Each file is read, stored in the network's IPFS and
   indexed; files already in the network are recognised and not added
   twice. Text-based files (documents, notes, source code) work best.
 * **Library**: the files added through this node.
@@ -90,9 +94,11 @@ The status indicator in the top bar also leads to the Network page.
 
 On a laptop or desktop you can use the **FileNest** app instead of a
 terminal: install it with `FileNest Setup <version>.exe` (it includes
-`filenest`). On its first start it asks for your invitation (`.fnet`)
-and joins the network; after that it starts your node in the background
-and shows the same web page in its own window.
+`filenest`). Open your invitation (`.fnet`) by double-clicking it, or
+start FileNest and choose it when asked: the app joins the network, starts
+your node in the background (IPFS included, nothing to set up) and shows
+the same web page in its own window. Opening a newer invitation of the
+same network later updates it.
 
 * Closing the window leaves FileNest running in the system tray (the
   FileNest icon next to the clock), so your files stay searchable. Click

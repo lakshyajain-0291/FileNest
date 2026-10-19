@@ -28,13 +28,15 @@ with brute force over the same files.
 
 ## Does not work (most serious first)
 
-1. **The index does not survive restarts.** After every node restarted,
-   no node hosted any entry and searches returned nothing, yet still said
-   *complete*; the libraries still listed 67 files. One node's restart
-   drops what it hosted (S1: 55 entries, L3: 25), and nothing re-replicates
-   it (PLAN W8), so replicas thin out with each restart. Adding the files
-   again re-indexes them. *Needs W9 persistence, and W8.* The lab server's
-   node currently holds the only online copy of the lab index in memory.
+1. **Fixed (2026-10-19): the index did not survive restarts.** After every
+   node restarted, no node hosted any entry and searches returned nothing,
+   yet still said *complete*; the libraries still listed 67 files. With W9
+   each node keeps what it hosts in its home: on a fresh four-node network
+   stopped and started again, every node came back with its entries (43–57)
+   and searches returned the same answers, complete. Still open (PLAN W8):
+   nothing re-replicates state to a node that joins later (a fifth node
+   hosted nothing) or away from one that leaves for good. The lab server's
+   node runs a build from before W9: its index is still in memory only.
 2. **The default threshold 0.4 hides most relevant files.** With this model
    and descriptive queries, relevant posts have a median similarity of
    about 0.31; only 17 % reach 0.4 (precision 100 %). At 0.3: 56 % recall,
@@ -70,7 +72,7 @@ with brute force over the same files.
 ## Reproduce
 
 ```bash
-python scripts/app_network.py up --ipfs-bin <path to ipfs.exe>   # optional: skips IPFS downloads
+python scripts/app_network.py up
 python scripts/app_network.py exercise
 python scripts/app_network.py report      # var/appnet/report.md
 python scripts/app_network.py down
