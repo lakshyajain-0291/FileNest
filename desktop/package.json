@@ -11,7 +11,7 @@
     "start": "electron .",
     "test": "node --test",
     "icons": "electron scripts/icons.js",
-    "build:node": "go build -C ../node -o ../bin/ ./cmd/filenest",
+    "build:node": "go build -C ../node -o ../bin/ ./cmd/filenest && go run -C ../node ./cmd/fetch-kubo -out ../bin",
     "dist": "npm run build:node && electron-builder"
   },
   "devDependencies": {
@@ -32,7 +32,16 @@
         "to": "bin/",
         "filter": [
           "filenest",
-          "filenest.exe"
+          "filenest.exe",
+          "ipfs",
+          "ipfs.exe"
+        ]
+      },
+      {
+        "from": "../third_party/kubo/",
+        "to": "third_party/kubo/",
+        "filter": [
+          "LICENSE*"
         ]
       }
     ],
@@ -54,6 +63,14 @@
     "mac": {
       "target": "dmg",
       "category": "public.app-category.productivity"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": "fnet",
+        "name": "FileNest invitation",
+        "description": "FileNest network invitation",
+        "role": "Viewer"
+      }
+    ]
   }
 }

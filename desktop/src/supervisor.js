@@ -214,4 +214,11 @@ function readTail(file) {
   }
 }
 
-module.exports = { Supervisor, CommandError, resolveBinary, executableName, lastLine };
+// invitationIn returns the network invitation (.fnet) among a command
+// line's arguments, as when one is opened with the app (double-clicked, or
+// passed to it), or "" if there is none.
+function invitationIn(args, exists = fs.existsSync) {
+  return args.find((a) => /\.fnet$/i.test(a) && exists(a)) || "";
+}
+
+module.exports = { Supervisor, CommandError, resolveBinary, executableName, lastLine, invitationIn };

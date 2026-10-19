@@ -8,7 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { Supervisor, CommandError, resolveBinary, lastLine } = require("../src/supervisor");
+const { Supervisor, CommandError, resolveBinary, lastLine, invitationIn } = require("../src/supervisor");
 
 // fakeCli emulates `filenest` for the supervisor: state.info is what
 // `info --json` prints; handlers maps other commands to their outcome.
@@ -219,4 +219,11 @@ test("a missing filenest program is named in the error", async () => {
   const execFile = (_b, _a, _o, cb) => setImmediate(() => cb(Object.assign(new Error("spawn"), { code: "ENOENT" }), "", ""));
   const sup = new Supervisor({ binary: "/nowhere/filenest", execFile });
   await assert.rejects(sup.info(), /filenest program was not found \(\/nowhere\/filenest\); set FILENEST_BIN/);
+});
+
+test("invitationIn finds an existing .fnet among the arguments", () => {
+  const exists = (p) => p !== "C:\gone\old.fnet";
+  assert.equal(invitationIn(["FileNest.exe", "--background"], exists), "");
+  assert.equal(invitationIn(["FileNest.exe", "C:\gone\old.fnet"], exists), "");
+  assert.equal(invitationIn(["FileNest.exe", "--flag", "D:\Downloads\lab-invite.FNET"], exists), "D:\Downloads\lab-invite.FNET");
 });

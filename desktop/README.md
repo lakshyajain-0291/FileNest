@@ -22,8 +22,10 @@ desktop/ (Electron)                       node/ (Go, the core)
 * Servers do not need the app: `filenest start --headless` runs the same
   node (deploy/node/README.md).
 
-Behaviour: the first start asks for an invitation (`.fnet`) and joins; the
-app then starts the node detached (`filenest start --no-browser`, its
+Behaviour: opening an invitation (`.fnet`) with the app, by double-click
+(the installer registers the type) or as an argument, joins its network;
+without one, the first start asks for it. The app then starts the node
+detached (`filenest start --no-browser`, its
 terminal output in `logs/start-output.log`) unless one already runs.
 Closing the window keeps the app in the tray and the node running;
 `--background` (used by *Start FileNest when I log in*) starts with no
@@ -57,7 +59,10 @@ FILENEST_HOME=../var/appnet/L2 npm start
 npm run dist      # builds ../bin/filenest, then dist/FileNest Setup <version>.exe
 ```
 
-electron-builder bundles `../bin/filenest(.exe)` as `resources/bin/`, where
-the packaged app looks first. Build on each target platform for its
+`build:node` builds `../bin/filenest(.exe)` and fetches Kubo's
+`ipfs(.exe)` next to it (`node/cmd/fetch-kubo`, checksum-verified);
+electron-builder ships both in `resources/bin/`, where the packaged app looks
+first and where `filenest` finds its IPFS, plus Kubo's licences. People
+install nothing besides the app. Build on each target platform for its
 installer (NSIS on Windows, AppImage on Linux, dmg on macOS); the builds
 are unsigned.

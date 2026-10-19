@@ -8,7 +8,7 @@
 
 const path = require("node:path");
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, shell } = require("electron");
-const { Supervisor, CommandError, resolveBinary, lastLine } = require("./supervisor");
+const { Supervisor, CommandError, resolveBinary, lastLine, invitationIn } = require("./supervisor");
 
 // Started with --background (at login): run the node, show only the tray.
 const background = process.argv.includes("--background");
@@ -26,12 +26,24 @@ let win = null;
 let info = null; // the last `filenest info`
 let busy = ""; // what the app is doing, shown in the tray
 let quitting = false;
+// An invitation macOS opened the app with before it was ready.
+let openedInvitation = "";
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setAppUserModelId("org.filenest.desktop"); // Windows notifications
-  app.on("second-instance", () => openWindow());
+  // Opening an invitation (.fnet) while the app runs joins its network.
+  app.on("second-instance", (_e, argv) => {
+    const invitation = invitationIn(argv);
+    if (invitation) bringUp({ show: true, invitation });
+    else openWindow();
+  });
+  app.on("open-file", (e, file) => {
+    e.preventDefault();
+    if (app.isReady()) bringUp({ show: true, invitation: file });
+    else openedInvitation = file;
+  });
   // The app lives in the tray: closing the last window does not quit it.
   app.on("window-all-closed", () => {});
   app.on("before-quit", () => {
@@ -47,21 +59,24 @@ async function main() {
   tray.on("click", () => openWindow());
   Menu.setApplicationMenu(appMenu());
   updateTray();
-  await bringUp({ show: !background });
+  await bringUp({ show: !background, invitation: openedInvitation || invitationIn(process.argv.slice(1)) });
   setInterval(refresh, REFRESH_MS);
 }
 
-// bringUp joins a network if this machine has none, starts the node if it
-// is not running, and opens the window if show.
-async function bringUp({ show }) {
+// bringUp joins the network of invitation, if given, or asks for an
+// invitation if this machine has joined none; starts the node if it is not
+// running; and opens the window if show. Joining the network already joined
+// updates its addresses (`filenest join`).
+async function bringUp({ show, invitation = "" }) {
   if (busy) return;
   try {
     info = await supervisor.info();
-    if (!info.joined) {
-      const bundle = await chooseInvitation();
+    if (invitation || !info.joined) {
+      const bundle = invitation || (await chooseInvitation());
       if (!bundle) return;
       setBusy("Joining the network…");
       info = await supervisor.join(bundle);
+      notify("FileNest", `Joined the network "${info.network}".`);
     }
     if (!info.running) {
       setBusy("Starting the node…");
