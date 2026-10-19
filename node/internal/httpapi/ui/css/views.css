@@ -166,6 +166,7 @@
 .dropzone > .icon { width: 36px; height: 36px; color: var(--accent); }
 .dropzone-title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 600; }
 .dropzone-or { color: var(--ink-3); font-size: 0.9rem; }
+.dropzone-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .dropzone .help { max-width: 58ch; margin-top: 8px; }
 body.dragging .dropzone { border-color: var(--accent); background: var(--accent-soft); }
 

@@ -5,6 +5,7 @@
 import { UNAUTHORIZED, getToken, forgetToken } from "./api.js";
 import { onStatus, refreshStatus, healthy } from "./status.js";
 import { enqueue } from "./uploads.js";
+import { fromDrop } from "./folders.js";
 import { plural } from "./format.js";
 import * as searchView from "./views/search.js";
 import * as addView from "./views/add.js";
@@ -67,7 +68,8 @@ document.addEventListener("keydown", (e) => {
   document.getElementById("q").focus();
 });
 
-// Files dropped on any page are added; the Add files page shows progress.
+// Files and folders dropped on any page are added; the Add files page shows
+// progress.
 const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
 window.addEventListener("dragover", (e) => {
   if (!hasFiles(e)) return;
@@ -82,8 +84,9 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
   if (locked) return;
-  enqueue(e.dataTransfer.files);
+  const dropped = fromDrop(e.dataTransfer); // reads the drop before the handler returns
   if (location.pathname !== "/add") navigate("/add");
+  dropped.then(enqueue);
 });
 
 // Token screen.

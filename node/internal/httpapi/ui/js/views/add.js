@@ -4,23 +4,31 @@
 import { h, icon, replace } from "../dom.js";
 import { contentURL } from "../api.js";
 import { clearFinished, enqueue, maxUploadBytes, onUpload, resumeUploads, uploads } from "../uploads.js";
+import { fromPicked } from "../folders.js";
 import { formatBytes } from "../format.js";
 
 export function mount(root) {
   const picker = h("input", { type: "file", multiple: true, id: "file-picker", class: "sr-only", tabindex: "-1" });
-  picker.addEventListener("change", () => {
-    enqueue(picker.files);
-    picker.value = "";
-  });
-  const choose = h("button", { type: "button", class: "btn primary", onclick: () => picker.click() }, "Choose files");
+  // webkitdirectory picks a folder: every file inside it, recursively.
+  const folderPicker = h("input", { type: "file", multiple: true, webkitdirectory: true, id: "folder-picker", class: "sr-only", tabindex: "-1" });
+  for (const input of [picker, folderPicker]) {
+    input.addEventListener("change", () => {
+      enqueue(fromPicked(input.files));
+      input.value = "";
+    });
+  }
+  const choose = h("div", { class: "dropzone-actions" },
+    h("button", { type: "button", class: "btn primary", onclick: () => picker.click() }, "Choose files"),
+    h("button", { type: "button", class: "btn", onclick: () => folderPicker.click() }, "Choose a folder"));
 
   const zone = h("div", { class: "dropzone" },
     icon("upload"),
-    h("p", { class: "dropzone-title" }, "Drop files anywhere on this page"),
+    h("p", { class: "dropzone-title" }, "Drop files or folders anywhere on this page"),
     h("p", { class: "dropzone-or" }, "or"),
-    choose, picker,
+    choose, picker, folderPicker,
     h("p", { class: "help" },
       maxUploadBytes ? `Up to ${formatBytes(maxUploadBytes)} per file. ` : "",
+      "A folder is added with every file inside it, including its subfolders; hidden files and folders are skipped. ",
       "FileNest indexes the text inside files, such as plain text (.txt) and Markdown (.md); files it cannot read are reported and not added."));
 
   const list = h("ol", { class: "uploads", "aria-label": "Uploads" });

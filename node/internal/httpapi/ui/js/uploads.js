@@ -28,11 +28,12 @@ function emit(item) {
   for (const fn of listeners) fn(item);
 }
 
-// enqueue adds files (a FileList or array) and starts uploading. Files
-// over the node's size limit fail at once instead of being sent.
-export function enqueue(files) {
-  for (const file of files) {
-    const item = { id: nextId++, name: file.name, size: file.size, file, state: "waiting", progress: 0, cid: "", status: "", error: "" };
+// enqueue adds uploads ({ file, path }, see folders.js) and starts
+// uploading. Files over the node's size limit fail at once instead of being
+// sent.
+export function enqueue(added) {
+  for (const { file, path } of added) {
+    const item = { id: nextId++, name: path, size: file.size, file, state: "waiting", progress: 0, cid: "", status: "", error: "" };
     if (maxUploadBytes && file.size > maxUploadBytes) {
       item.state = "failed";
       item.error = `too large: files up to ${formatBytes(maxUploadBytes)} can be added`;
