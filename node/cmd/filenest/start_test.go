@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -14,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lakshyajain-0291/FileNest/node/internal/app"
 	"github.com/lakshyajain-0291/FileNest/node/internal/bundle"
@@ -70,6 +74,10 @@ type fakeService struct {
 
 func (f fakeService) Close() error { f.ev.add("close service"); return nil }
 
+func (f fakeService) Status(context.Context) (service.Status, error) {
+	return service.Status{ConnectedPeers: 1, Peers: []string{serverID}, Embedder: service.Healthy, IPFS: service.Healthy}, nil
+}
+
 // fakeDeps returns constructors of fakes recording into ev; the one named
 // failing fails instead.
 func fakeDeps(ev *events, failing string) (dependencies, *service.Config) {
@@ -115,10 +123,12 @@ func testConfig(t *testing.T) app.Config {
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
+func discardLogs() nodeLogs { return nodeLogs{log: discard(), events: discard()} }
+
 func TestPlanStartLaptop(t *testing.T) {
 	home := app.Home{Dir: t.TempDir()}
 	cfg := testConfig(t)
-	plan, err := planStart(home, cfg, serverID, "v1", nil, discard())
+	plan, err := planStart(home, cfg, serverID, "v1", nil, discardLogs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +169,7 @@ func TestPlanStartLaptop(t *testing.T) {
 func TestPlanStartServer(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Node.PublicIP, cfg.Node.RelayService, cfg.Node.ServeLAN = "192.0.2.10", true, true
-	plan, err := planStart(app.Home{Dir: t.TempDir()}, cfg, "", "v1", nil, discard())
+	plan, err := planStart(app.Home{Dir: t.TempDir()}, cfg, "", "v1", nil, discardLogs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +189,7 @@ func TestPlanStartServer(t *testing.T) {
 	}
 
 	cfg.Node.PublicIP = "2001:db8::1"
-	plan, err = planStart(app.Home{Dir: t.TempDir()}, cfg, "", "v1", nil, discard())
+	plan, err = planStart(app.Home{Dir: t.TempDir()}, cfg, "", "v1", nil, discardLogs())
 	if err != nil || plan.peer.P2P.ListenAddrs[0] != "/ip6/2001:db8::1/tcp/4001" {
 		t.Errorf("IPv6 listen = %v, %v", plan.peer.P2P.ListenAddrs, err)
 	}
@@ -209,7 +219,7 @@ func TestCheckPorts(t *testing.T) {
 
 // testPlan is a plan for fakes with a free HTTP port.
 func testPlan(t *testing.T) startPlan {
-	plan, err := planStart(app.Home{Dir: t.TempDir()}, testConfig(t), "", "v1", nil, discard())
+	plan, err := planStart(app.Home{Dir: t.TempDir()}, testConfig(t), "", "v1", nil, discardLogs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,6 +361,94 @@ func TestStartCommand(t *testing.T) {
 	cfg, err := te.home.LoadConfig()
 	if err != nil || cfg.Node.PublicIP != "127.0.0.1" || strconv.Itoa(cfg.Node.UIPort) != uiPort {
 		t.Errorf("settings not remembered: %+v, %v", cfg.Node, err)
+	}
+
+	// The event log has the node's life, every record naming the peer.
+	var msgs []string
+	for _, r := range eventRecords(t, te.home.TracePath()) {
+		if r["peer"] != serverID {
+			t.Errorf("event without the peer: %v", r)
+		}
+		msgs = append(msgs, r["msg"].(string))
+	}
+	if want := []string{"node.start", "node.status", "node.stop"}; !slices.Equal(msgs, want) {
+		t.Errorf("events = %q, want %q", msgs, want)
+	}
+}
+
+// eventRecords decodes an event log.
+func eventRecords(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []map[string]any
+	for line := range strings.Lines(string(data)) {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("event %q: %v", line, err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// statusSequence is a service whose Status answers from a script, one
+// entry per call, repeating the last.
+type statusSequence struct {
+	service.API
+	mu    sync.Mutex
+	seq   []service.Status
+	calls int
+}
+
+func (s *statusSequence) Status(context.Context) (service.Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.seq[min(s.calls, len(s.seq)-1)]
+	s.calls++
+	return st, nil
+}
+
+func (s *statusSequence) done() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls > len(s.seq)+2
+}
+
+func TestMonitorStatusLogsChanges(t *testing.T) {
+	one := service.Status{ConnectedPeers: 1, Peers: []string{"B"}, Embedder: service.Healthy, IPFS: service.Healthy}
+	two := one
+	two.ConnectedPeers, two.Peers = 2, []string{"C", "B"}
+	down := two
+	down.Embedder = service.Unavailable
+	svc := &statusSequence{seq: []service.Status{one, one, two, two, down}}
+
+	var buf syncBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		monitorStatus(ctx, svc, slog.New(slog.NewJSONHandler(&buf, nil)), time.Millisecond)
+		close(stopped)
+	}()
+	for !svc.done() {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-stopped
+
+	var got []string
+	for line := range strings.Lines(buf.String()) {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%v %v %v", m["peers"], m["connected"], m["embedder"]))
+	}
+	want := []string{"1 [B] ok", "2 [B C] ok", "2 [B C] unavailable"}
+	if !slices.Equal(got, want) {
+		t.Errorf("node.status events = %q, want one per change %q", got, want)
 	}
 }
 

@@ -43,7 +43,7 @@ func (n *Node) index(ctx context.Context, cid string, e hierarchy.Vector) (hiera
 	var start time.Time
 	if n.trace != nil {
 		start = time.Now()
-		n.trace.Info("index.begin", "cid", cid, "root", st.key.String(), "create", st.create)
+		n.trace.InfoContext(ctx, "index.begin", "cid", cid, "root", st.key.String(), "create", st.create)
 	}
 	if st.create {
 		// Gossip the new root at once rather than at the next publication,
@@ -55,7 +55,7 @@ func (n *Node) index(ctx context.Context, cid string, e hierarchy.Vector) (hiera
 	notice, stop := n.notices.wait(cid)
 	defer stop()
 	if _, err := n.replicas.write(ctx, st.key[:], ProtoIndex, payload); err != nil {
-		n.traceIndexFail(cid, root, err)
+		n.traceIndexFail(ctx, cid, root, err)
 		return hierarchy.Key{}, fmt.Errorf("overlay: index %s: %w", cid, err)
 	}
 	var leaf hierarchy.Key
@@ -64,11 +64,11 @@ func (n *Node) index(ctx context.Context, cid string, e hierarchy.Vector) (hiera
 	case <-ctx.Done():
 		// The origin cannot tell which step below the root stalled, so the
 		// record names the root it sent the INDEX to.
-		n.traceIndexFail(cid, root, ctx.Err())
+		n.traceIndexFail(ctx, cid, root, ctx.Err())
 		return hierarchy.Key{}, ctx.Err()
 	}
 	if n.trace != nil {
-		n.trace.Info("index.done", "cid", cid, "leaf", leaf.String(), "ms", millis(time.Since(start)))
+		n.trace.InfoContext(ctx, "index.done", "cid", cid, "leaf", leaf.String(), "ms", millis(time.Since(start)))
 	}
 
 	n.seen.put(cid, seenCID{leaf: leaf, isOrigin: true})
@@ -204,7 +204,7 @@ func (n *Node) advance(ctx context.Context, in indexInput, next *step) {
 	}
 	if err != nil {
 		n.log.Warn("overlay: forward index", "cid", in.cid, "child", next.key, "err", err)
-		n.traceIndexFail(in.cid, child, err)
+		n.traceIndexFail(ctx, in.cid, child, err)
 		return
 	}
 	if n.trace != nil {
@@ -214,10 +214,12 @@ func (n *Node) advance(ctx context.Context, in indexInput, next *step) {
 }
 
 // traceIndexFail records that no replica of node r acknowledged the INDEX
-// of cid, or that the origin stopped waiting for the leaf's notice.
-func (n *Node) traceIndexFail(cid string, r ref, err error) {
+// of cid, or that the origin stopped waiting for the leaf's notice. At
+// the origin, ctx carries the operation (internal/oplog) the record
+// belongs to.
+func (n *Node) traceIndexFail(ctx context.Context, cid string, r ref, err error) {
 	if n.trace != nil {
-		n.trace.Info("index.fail", "cid", cid, "node", r.key.String(), "depth", r.depth, "err", err)
+		n.trace.InfoContext(ctx, "index.fail", "cid", cid, "node", r.key.String(), "depth", r.depth, "err", err)
 	}
 }
 

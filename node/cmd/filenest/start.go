@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/lakshyajain-0291/FileNest/node/internal/kubo"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network"
 	"github.com/lakshyajain-0291/FileNest/node/internal/network/p2p"
+	"github.com/lakshyajain-0291/FileNest/node/internal/oplog"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
 	"github.com/lakshyajain-0291/FileNest/node/internal/service"
 )
@@ -44,6 +46,9 @@ const (
 	httpMaxHeaderBytes   = 64 << 10
 	// httpShutdownGrace bounds how long stopping waits for open requests.
 	httpShutdownGrace = 5 * time.Second
+	// statusInterval is how often the node checks whether its status
+	// changed, for the node.status events of its event log.
+	statusInterval = 30 * time.Second
 )
 
 // ipfsNode is the managed IPFS node (*kubo.Process).
@@ -154,11 +159,11 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	if *headless {
 		console = c.stderr
 	}
-	logger, closeLog, err := openLog(home, console)
+	logs, closeLogs, err := openLogs(home, console)
 	if err != nil {
 		return err
 	}
-	defer closeLog()
+	defer closeLogs()
 	tokens, err := app.OpenTokens(home.TokensPath())
 	if err != nil {
 		return err
@@ -167,7 +172,7 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	plan, err := planStart(home, cfg, self, c.version, tokens, logger)
+	plan, err := planStart(home, cfg, self, c.version, tokens, logs)
 	if err != nil {
 		return err
 	}
@@ -196,6 +201,14 @@ func (c *cli) start(ctx context.Context, args []string) error {
 		// Only invites need it; the node itself runs fine.
 		fmt.Fprintf(c.stderr, "warning: %v; `filenest network invite` will not know this node's addresses\n", err)
 	}
+	n.events.Info("node.start", "version", c.version, "network", cfg.Network.Name, "addrs", info.P2PAddresses,
+		"public", cfg.Node.PublicIP, "relay_service", plan.peer.P2P.RelayService, "serve_lan", cfg.Node.ServeLAN)
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		monitorStatus(monitorCtx, n.svc, n.events, statusInterval)
+	}()
 	c.printRunning(cfg, info, home)
 	if !*headless && !*noBrowser {
 		if err := c.openBrowser(plan.uiURL); err != nil {
@@ -211,12 +224,57 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	case err := <-n.httpFailed:
 		runErr = fmt.Errorf("web UI stopped: %w", err)
 	}
+	stopMonitor()
+	<-monitorDone
 	fmt.Fprintln(c.stdout, "Stopping FileNest...")
-	if err := errors.Join(runErr, n.stop()); err != nil {
+	err = errors.Join(runErr, n.stop())
+	var errText string
+	if err != nil {
+		errText = err.Error()
+	}
+	n.events.Info("node.stop", "uptime_s", time.Since(info.Started).Seconds(), "err", errText)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintln(c.stdout, "Stopped.")
 	return nil
+}
+
+// monitorStatus emits a node.status event (docs/TRACING.md) at once and
+// then whenever the node's status changed, checking every interval until
+// ctx is done.
+func monitorStatus(ctx context.Context, svc service.API, events *slog.Logger, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	var last []any
+	for {
+		st, err := svc.Status(ctx)
+		// A check cut short by the stop would report the dependencies as
+		// unavailable.
+		if ctx.Err() != nil {
+			return
+		}
+		if attrs := statusAttrs(st); err == nil && !reflect.DeepEqual(attrs, last) {
+			events.Info("node.status", attrs...)
+			last = attrs
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// statusAttrs are the attributes of a node.status event.
+func statusAttrs(st service.Status) []any {
+	connected := slices.Sorted(slices.Values(st.Peers))
+	if connected == nil {
+		connected = []string{}
+	}
+	return []any{"peers", st.ConnectedPeers, "connected", connected, "roots", st.RootVectors,
+		"hosted_nodes", st.HostedNodes, "hosted_entries", st.HostedEntries, "library", st.LibraryFiles,
+		"embedder", string(st.Embedder), "ipfs", string(st.IPFS)}
 }
 
 // applySettings copies the settings flags given on the command line from s
@@ -262,10 +320,12 @@ type startPlan struct {
 	// node asks to do so (a laptop's relays). See internal/anchor.
 	anchorServe bool
 	anchors     []network.PeerID
-	http        httpapi.Options
-	httpAddr    string
-	uiURL       string
-	ports       []portUse
+	// events is the event log; startNode adds the peer ID to its records.
+	events   *slog.Logger
+	http     httpapi.Options
+	httpAddr string
+	uiURL    string
+	ports    []portUse
 }
 
 // planStart derives the composition from the configuration. selfID is this
@@ -277,8 +337,9 @@ type startPlan struct {
 // peers on the local network with mDNS. With a public IP (a server) it
 // listens on that address only, uses no relays and may serve as one.
 func planStart(home app.Home, cfg app.Config, selfID, version string, tokens httpapi.TokenChecker,
-	logger *slog.Logger) (startPlan, error) {
-	overlayCfg, err := config.Parse(cfg.Network.Genesis, config.Local{Logger: logger})
+	logs nodeLogs) (startPlan, error) {
+	logger := logs.log
+	overlayCfg, err := config.Parse(cfg.Network.Genesis, config.Local{Logger: logger, Trace: logs.events})
 	if err != nil {
 		return startPlan{}, err
 	}
@@ -328,7 +389,8 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 		},
 		anchorServe: s.PublicIP != "" && s.RelayService,
 		anchors:     anchorsOf(p2pCfg.Relays),
-		http:        httpapi.Options{Tokens: tokens, Version: version},
+		events:      logs.events,
+		http:        httpapi.Options{Tokens: tokens, Version: version, Logger: logger},
 		httpAddr:    httpAddr,
 		uiURL:       localURL(s.UIPort),
 		ports: []portUse{
@@ -385,6 +447,8 @@ func checkPorts(uses []portUse) error {
 type runningNode struct {
 	ipfs       ipfsNode
 	peer       peerNode
+	svc        appService
+	events     *slog.Logger // the event log, with this peer's ID on every record
 	httpFailed chan error
 	// stops are the components' stop functions in start order.
 	stops []namedStop
@@ -420,8 +484,10 @@ func startNode(ctx context.Context, deps dependencies, plan startPlan) (_ *runni
 		n.push("anchor", a.Close)
 	}
 
+	n.events = plan.events.With("peer", n.peer.PeerID())
 	sc := plan.service
 	sc.Node, sc.Peers, sc.Addresses, sc.IPFSAPI = n.peer.Node(), n.peer.Peers, n.peer.Addrs, n.ipfs.APIURL()
+	sc.Events = n.events
 	if len(plan.anchors) > 0 {
 		net, log := n.peer.Network(), plan.service.Logger
 		sc.Anchor = func(ctx context.Context, cid string) {
@@ -433,18 +499,19 @@ func startNode(ctx context.Context, deps dependencies, plan startPlan) (_ *runni
 			}
 		}
 	}
-	svc, err := deps.newService(ctx, sc)
-	if err != nil {
+	if n.svc, err = deps.newService(ctx, sc); err != nil {
 		return nil, fmt.Errorf("start the service: %w", err)
 	}
-	n.push("service", svc.Close)
+	n.push("service", n.svc.Close)
 
 	lis, err := net.Listen("tcp", plan.httpAddr)
 	if err != nil {
 		return nil, fmt.Errorf("web UI: %w", err)
 	}
+	httpOpts := plan.http
+	httpOpts.Events = n.events
 	srv := &http.Server{
-		Handler:           httpapi.New(svc, plan.http),
+		Handler:           httpapi.New(n.svc, httpOpts),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpBodyTimeout,
 		WriteTimeout:      httpBodyTimeout,
@@ -490,21 +557,38 @@ func shutdownHTTP(srv *http.Server) error {
 	return err
 }
 
-// openLog opens the node's log file in the home directory; with console
-// set, logs are also written there.
-func openLog(home app.Home, console io.Writer) (*slog.Logger, func() error, error) {
+// nodeLogs are a node's two logs: log for people (logs/filenest.log, and
+// the terminal with --headless) and events, the event log
+// (logs/trace.jsonl, docs/TRACING.md), whose records carry the operation
+// ID of the context they are logged with.
+type nodeLogs struct {
+	log, events *slog.Logger
+}
+
+// openLogs opens the node's logs in the home directory; with console set,
+// the log for people is also written there.
+func openLogs(home app.Home, console io.Writer) (nodeLogs, func() error, error) {
 	if err := home.Init(); err != nil {
-		return nil, nil, err
+		return nodeLogs{}, nil, err
 	}
-	f, err := os.OpenFile(home.LogPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	text, err := app.OpenLogFile(home.LogPath(), app.LogLimit)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open log: %w", err)
+		return nodeLogs{}, nil, err
 	}
-	var h slog.Handler = slog.NewTextHandler(f, nil)
+	trace, err := app.OpenLogFile(home.TracePath(), app.LogLimit)
+	if err != nil {
+		text.Close()
+		return nodeLogs{}, nil, err
+	}
+	var h slog.Handler = slog.NewTextHandler(text, nil)
 	if console != nil {
 		h = slog.NewMultiHandler(h, slog.NewTextHandler(console, nil))
 	}
-	return slog.New(h), f.Close, nil
+	logs := nodeLogs{
+		log:    slog.New(h),
+		events: slog.New(oplog.Handler(slog.NewJSONHandler(trace, nil))),
+	}
+	return logs, func() error { return errors.Join(trace.Close(), text.Close()) }, nil
 }
 
 // printRunning tells the person where the node is and what to do next.

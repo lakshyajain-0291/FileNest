@@ -277,3 +277,20 @@ func TestAttachmentName(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorCarriesOperation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-FileNest-Op", "00000000000000d4")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "the embedding service did not answer")
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Search(t.Context(), SearchRequest{Text: "q"})
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Op != "00000000000000d4" || apiErr.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("Search = %#v, want a 503 Error with the operation ID", err)
+	}
+}

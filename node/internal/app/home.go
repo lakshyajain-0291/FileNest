@@ -30,7 +30,8 @@ const HomeEnv = "FILENEST_HOME"
 //	library.json   files added through this node
 //	node.json      addresses of the last started node
 //	ipfs/, bin/    managed IPFS repository and binary
-//	logs/          filenest.log
+//	logs/          filenest.log (for people), trace.jsonl (event log,
+//	               docs/TRACING.md); each rotated to *.1 at LogLimit
 type Home struct {
 	Dir string
 }
@@ -89,6 +90,10 @@ func (h Home) NodeInfoPath() string { return filepath.Join(h.Dir, "node.json") }
 
 // LogPath is the node's log file.
 func (h Home) LogPath() string { return filepath.Join(h.Dir, "logs", "filenest.log") }
+
+// TracePath is the node's event log: protocol records and application
+// events, one JSON object per line (docs/TRACING.md).
+func (h Home) TracePath() string { return filepath.Join(h.Dir, "logs", "trace.jsonl") }
 
 // Init creates the home and logs directories, accessible to their owner
 // only, if they do not exist.

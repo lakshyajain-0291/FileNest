@@ -18,6 +18,10 @@ info:
     an Allow header), 413 file too large,
     415 unsupported file type, 502/503 a dependency (IPFS, embedding service,
     network) failed or is unavailable.
+
+    Tracing: every response under /api/ carries `X-FileNest-Op`, the ID of
+    the operation in the node's event log (docs/TRACING.md), so that what
+    happened to a request can be looked up there.
 servers:
   - url: http://127.0.0.1:7080
 security:

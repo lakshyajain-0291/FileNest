@@ -42,10 +42,10 @@ func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
 	}
 	s, ok := n.seen.get(cid)
 	if ok {
-		n.traceDedupCheck(cid, dedupLocalHit)
+		n.traceDedupCheck(ctx, cid, dedupLocalHit)
 	} else {
 		rec, result, err := n.lookupDedup(ctx, cid)
-		n.traceDedupCheck(cid, result)
+		n.traceDedupCheck(ctx, cid, result)
 		if result != dedupRemoteHit {
 			return false, err
 		}
@@ -58,9 +58,9 @@ func (n *Node) deduplicate(ctx context.Context, cid string) (bool, error) {
 	return true, nil
 }
 
-func (n *Node) traceDedupCheck(cid string, result dedupResult) {
+func (n *Node) traceDedupCheck(ctx context.Context, cid string, result dedupResult) {
 	if n.trace != nil {
-		n.trace.Info("dedup.check", "cid", cid, "result", string(result))
+		n.trace.InfoContext(ctx, "dedup.check", "cid", cid, "result", string(result))
 	}
 }
 

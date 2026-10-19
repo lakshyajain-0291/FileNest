@@ -45,9 +45,9 @@ func (n *Node) search(ctx context.Context, q Query) (res SearchResult, err error
 	}
 	if n.trace != nil {
 		start := time.Now()
-		n.trace.Info("query.begin", "query", b.id.String(), "explored", len(active), "total", len(roots), "radius", beta)
+		n.trace.InfoContext(ctx, "query.begin", "query", b.id.String(), "explored", len(active), "total", len(roots), "radius", beta)
 		defer func() {
-			n.trace.Info("query.done", "query", b.id.String(), "complete", res.Complete, "failed", res.FailedBranches,
+			n.trace.InfoContext(ctx, "query.done", "query", b.id.String(), "complete", res.Complete, "failed", res.FailedBranches,
 				"results", len(res.Matches), "ms", millis(time.Since(start)))
 		}()
 	}

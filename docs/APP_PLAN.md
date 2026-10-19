@@ -126,3 +126,36 @@ added on one laptop are found from the other laptop's browser and from a
 thin client's browser with a token, opened from IPFS, and the network keeps
 answering when one node stops. Every workstream's tests pass; release builds
 exist for windows/amd64, linux/amd64, linux/arm64, darwin/arm64.
+
+## U5 — Desktop app and event logs (2026-10-19)
+
+Decisions:
+
+* **The desktop app is a shell, not a second implementation.** `desktop/`
+  (Electron) runs and supervises the same `filenest` executable and shows
+  the node's own web UI in its window. Everything a person does goes
+  through the node's HTTP API (the web UI) or its CLI (`filenest add` for
+  folders), so the UI and the shell change without touching the node, and
+  a server runs the very same node without them
+  (`filenest start --headless`, systemd, Task Scheduler).
+* **Background node.** Closing the window leaves the app in the tray and
+  the node running. *Start at login* starts the node with no window. Quit
+  stops the node only if the app started it; a node started from a
+  terminal or a service manager is left alone.
+* **Discovery contract.** The shell never reads the home directory: it asks
+  `filenest info --json` for the home, the joined network, the web UI URL,
+  whether a node is running (its HTTP API answers) and the log paths.
+* **Event logs on every node.** `filenest start` always writes
+  `logs/trace.jsonl` (docs/TRACING.md): the protocol records plus
+  application events, stamped with operation IDs that the HTTP API returns
+  in `X-FileNest-Op`. `fnlogs` (harness) merges the logs of any number of
+  nodes, local homes or copies fetched from other machines, follows each
+  operation across them and reports what worked and what failed.
+
+```
+desktop/ (Electron: tray, window, supervisor)
+   │  filenest info | join | start | add        (CLI)
+   ▼
+filenest node ── HTTP API + web UI ◄── the window, browsers, thin clients, CLI
+   └─ logs/filenest.log, logs/trace.jsonl ──► fnlogs (one report for many nodes)
+```

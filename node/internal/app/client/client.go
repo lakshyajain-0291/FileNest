@@ -17,6 +17,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/lakshyajain-0291/FileNest/node/internal/oplog"
 )
 
 // Client calls one node's HTTP API.
@@ -52,6 +54,9 @@ type Error struct {
 	// not carry one.
 	Code    string
 	Message string
+	// Op is the request's operation ID in the node's event log
+	// (docs/TRACING.md), empty if the node sent none.
+	Op string
 }
 
 func (e *Error) Error() string {
@@ -323,7 +328,7 @@ const maxErrorBody = 64 << 10
 // Error schema when the body follows it.
 func responseError(resp *http.Response) error {
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-	e := &Error{StatusCode: resp.StatusCode}
+	e := &Error{StatusCode: resp.StatusCode, Op: resp.Header.Get(oplog.Header)}
 	var body struct {
 		Error struct {
 			Code    string `json:"code"`

@@ -8,6 +8,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 
@@ -28,6 +29,12 @@ type Options struct {
 	MaxUploadBytes int64
 	// Version is shown in the UI.
 	Version string
+	// Logger receives operational logs (failed requests); nil means
+	// slog.Default().
+	Logger *slog.Logger
+	// Events receives an http.request event per API request
+	// (docs/TRACING.md); nil discards them.
+	Events *slog.Logger
 }
 
 // defaultMaxUpload is Options.MaxUploadBytes when it is zero.
@@ -43,13 +50,13 @@ func New(svc service.API, opts Options) http.Handler {
 		svc:    svc,
 		tokens: opts.Tokens,
 		maxUp:  opts.MaxUploadBytes,
-		log:    slog.Default(),
+		log:    cmp.Or(opts.Logger, slog.Default()),
 		cop:    http.NewCrossOriginProtection(),
 	}
 	mux := http.NewServeMux()
 	s.register(mux)
 	mux.Handle("/", newUI(opts.Version, opts.MaxUploadBytes))
-	return withSecurityHeaders(mux)
+	return withSecurityHeaders(withOperations(mux, cmp.Or(opts.Events, slog.New(slog.DiscardHandler))))
 }
 
 // server holds what the API handlers need.

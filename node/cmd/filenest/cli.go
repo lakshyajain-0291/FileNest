@@ -94,6 +94,11 @@ var commands = []command{
 		"Show the node's status",
 		"Prints the node's network, peers, index and the health of IPFS and the embedding service.",
 		(*cli).status},
+	{"info", "[--json]",
+		"Show this machine's setup: home, network, whether the node runs, logs",
+		"Works whether or not the node is running. With --json it prints a JSON object, for\n" +
+			"programs that run FileNest (the desktop app reads it).",
+		(*cli).info},
 	{"token create", "--name NAME",
 		"Create an access token for a thin client",
 		"People on other machines need a token to use this node (started with --serve-lan) from\n" +
@@ -223,6 +228,10 @@ func (c *cli) explain(err error) string {
 		}
 		return fmt.Sprintf("the node at %s needs an access token: pass --token TOKEN or set %s "+
 			"(its operator creates one with `filenest token create --name NAME`)", c.nodeURL, tokenEnv)
+	}
+	if ae, ok := errors.AsType[*client.Error](err); ok && ae.StatusCode >= 500 && ae.Op != "" {
+		return fmt.Sprintf("%v\nThe node's event log (logs/trace.jsonl) records what happened as operation %s.",
+			err, ae.Op)
 	}
 	return err.Error()
 }

@@ -27,10 +27,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	gocid "github.com/ipfs/go-cid"
 
 	"github.com/lakshyajain-0291/FileNest/node/internal/hierarchy"
+	"github.com/lakshyajain-0291/FileNest/node/internal/oplog"
 	"github.com/lakshyajain-0291/FileNest/node/internal/overlay"
 	"github.com/lakshyajain-0291/FileNest/node/internal/service/embedding"
 	"github.com/lakshyajain-0291/FileNest/node/internal/service/extract"
@@ -208,6 +210,11 @@ type Config struct {
 	Anchor  func(ctx context.Context, cid string)
 	Version string
 	Logger  *slog.Logger
+	// Events receives one application event per Add, Search, Preview and
+	// Open (docs/TRACING.md), logged with the operation's context so that
+	// its handler can stamp the operation ID (internal/oplog); nil
+	// discards them.
+	Events *slog.Logger
 }
 
 // Timeouts and sizes of the service's operations.
@@ -267,6 +274,7 @@ type Service struct {
 	anchor      func(ctx context.Context, cid string)
 	version     string
 	log         *slog.Logger
+	events      *slog.Logger
 	close       func() error
 
 	// modelVerified records that the embedding service was found to serve
@@ -332,6 +340,7 @@ func newService(cfg Config, store contentStore, emb textEmbedder) (*Service, err
 		anchor:      cfg.Anchor,
 		version:     cfg.Version,
 		log:         cmp.Or(cfg.Logger, slog.Default()),
+		events:      cmp.Or(cfg.Events, slog.New(slog.DiscardHandler)),
 	}, nil
 }
 
@@ -348,9 +357,13 @@ func (s *Service) Close() error {
 // the content is then stored to obtain its CID; deduplication by CID comes
 // before embedding, so content already in the network costs neither an
 // inference nor an index insertion. Only files that were indexed or found
-// to be duplicates enter the library.
-func (s *Service) Add(ctx context.Context, name string, content io.Reader) AddResult {
-	res := AddResult{Name: name, Status: Failed}
+// to be duplicates enter the library. Each Add emits an app.add event.
+func (s *Service) Add(ctx context.Context, name string, content io.Reader) (res AddResult) {
+	ctx, _ = oplog.Ensure(ctx)
+	w := newStopwatch("read")
+	defer func(opCtx context.Context) { s.logAdd(opCtx, res, w) }(ctx)
+
+	res = AddResult{Name: name, Status: Failed}
 	data, err := io.ReadAll(io.LimitReader(content, s.maxFileSize+1))
 	if err != nil {
 		return s.failed(res, fmt.Errorf("reading the file: %w", err))
@@ -359,6 +372,7 @@ func (s *Service) Add(ctx context.Context, name string, content io.Reader) AddRe
 		return s.failed(res, fmt.Errorf("file is larger than %s", mebibytes(s.maxFileSize)))
 	}
 	res.Size = int64(len(data))
+	w.start("extract")
 	text, err := extract.Text(name, data)
 	if err != nil {
 		return s.failed(res, err)
@@ -366,33 +380,40 @@ func (s *Service) Add(ctx context.Context, name string, content io.Reader) AddRe
 
 	ctx, cancel := context.WithTimeout(ctx, addTimeout)
 	defer cancel()
+	w.start("model")
 	if err := s.requireModel(ctx); err != nil {
 		return s.failed(res, err)
 	}
+	w.start("store")
 	cid, err := s.store.Add(ctx, bytes.NewReader(data))
 	if err != nil {
 		return s.failed(res, fmt.Errorf("storing the file in IPFS: %w", err))
 	}
 	res.CID = cid
+	w.start("dedup")
 	duplicate, err := s.node.Deduplicate(ctx, cid)
 	if err != nil {
 		return s.failed(res, fmt.Errorf("checking the network for this content: %w", err))
 	}
 	res.Status = Duplicate
 	if !duplicate {
+		w.start("embed")
 		e, err := s.embedder.EmbedDocument(ctx, text)
 		if err != nil {
 			s.modelVerified.Store(false)
 			return s.failed(res, fmt.Errorf("embedding the text: %w", err))
 		}
+		w.start("index")
 		if _, err := s.node.Index(ctx, cid, e); err != nil {
 			return s.failed(res, fmt.Errorf("indexing in the network: %w", err))
 		}
 		res.Status = Indexed
 		if s.anchor != nil {
+			w.start("anchor")
 			s.anchor(ctx, cid)
 		}
 	}
+	w.start("done")
 
 	entry := LibraryEntry{Name: name, CID: cid, Size: res.Size, Status: res.Status, AddedAt: time.Now().UTC()}
 	if err := s.library.put(entry); err != nil {
@@ -411,21 +432,91 @@ func (s *Service) failed(res AddResult, err error) AddResult {
 	return res
 }
 
+// logAdd emits the app.add event of an Add that ended with res.
+func (s *Service) logAdd(ctx context.Context, res AddResult, w *stopwatch) {
+	w.end()
+	s.events.InfoContext(ctx, "app.add", "name", res.Name, "size", res.Size, "cid", res.CID,
+		"status", string(res.Status), "stage", w.step, "err", res.Error,
+		"extract_ms", w.ms("extract"), "store_ms", w.ms("store"), "dedup_ms", w.ms("dedup"),
+		"embed_ms", w.ms("embed"), "index_ms", w.ms("index"), "anchor_ms", w.ms("anchor"), "ms", w.total())
+}
+
+// logFetch emits the event of a Preview or Open of cid that began at start
+// and ended with *err.
+func (s *Service) logFetch(ctx context.Context, event, cid string, start time.Time, err *error) {
+	s.events.InfoContext(ctx, event, "cid", cid, "err", errText(*err), "ms", millis(time.Since(start)))
+}
+
+// stopwatch times the steps of one operation for its application event.
+// start ends the running step and begins the next; when the operation
+// ends, step is "done" or names the step that failed.
+type stopwatch struct {
+	begin, since time.Time
+	step         string
+	took         map[string]time.Duration
+}
+
+func newStopwatch(first string) *stopwatch {
+	now := time.Now()
+	return &stopwatch{begin: now, since: now, step: first, took: map[string]time.Duration{}}
+}
+
+func (w *stopwatch) start(step string) {
+	w.end()
+	w.step = step
+}
+
+// end adds the time since the running step began to it ("done" is not
+// timed).
+func (w *stopwatch) end() {
+	now := time.Now()
+	if w.step != "done" {
+		w.took[w.step] += now.Sub(w.since)
+	}
+	w.since = now
+}
+
+// ms is how long step took in milliseconds; 0 if it never ran.
+func (w *stopwatch) ms(step string) float64 { return millis(w.took[step]) }
+
+// total is the time since the operation began in milliseconds.
+func (w *stopwatch) total() float64 { return millis(time.Since(w.begin)) }
+
+// millis returns d in milliseconds, the unit of events' _ms attributes.
+func millis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+// errText is err's message, or "" for nil.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // Library implements API.
 func (s *Service) Library(context.Context) ([]LibraryEntry, error) {
 	return s.library.list(), nil
 }
 
-// Search implements API.
-func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResult, error) {
+// Search implements API. Each Search emits an app.search event.
+func (s *Service) Search(ctx context.Context, req SearchRequest) (res SearchResult, err error) {
 	start := time.Now()
 	text := strings.TrimSpace(req.Text)
-	if text == "" {
-		return SearchResult{}, fmt.Errorf("%w: empty query", ErrInvalid)
-	}
 	threshold := s.threshold
 	if req.Threshold != nil {
 		threshold = *req.Threshold
+	}
+	ctx, _ = oplog.Ensure(ctx)
+	w := newStopwatch("validate")
+	defer func() {
+		w.end()
+		s.events.InfoContext(ctx, "app.search", "chars", utf8.RuneCountInString(text), "threshold", threshold,
+			"limit", req.Limit, "hits", len(res.Hits), "complete", res.Complete, "stage", w.step,
+			"err", errText(err), "embed_ms", w.ms("embed"), "search_ms", w.ms("search"), "ms", w.total())
+	}()
+
+	if text == "" {
+		return SearchResult{}, fmt.Errorf("%w: empty query", ErrInvalid)
 	}
 	if !(threshold >= -1 && threshold <= 1) {
 		return SearchResult{}, fmt.Errorf("%w: threshold %v outside [-1, 1]", ErrInvalid, threshold)
@@ -433,15 +524,18 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	if req.Limit < 0 {
 		return SearchResult{}, fmt.Errorf("%w: negative limit %d", ErrInvalid, req.Limit)
 	}
+	w.start("model")
 	if err := s.requireModel(ctx); err != nil {
 		return SearchResult{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	w.start("embed")
 	e, err := s.embedder.EmbedQuery(ctx, text)
 	if err != nil {
 		s.modelVerified.Store(false)
 		return SearchResult{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 
+	w.start("search")
 	searchCtx := ctx
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -452,6 +546,7 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	if err != nil {
 		return SearchResult{}, fmt.Errorf("%w: searching the network: %w", ErrUnavailable, err)
 	}
+	w.start("done")
 	hits := make([]Hit, 0, len(r.Matches))
 	for _, m := range r.Matches {
 		origins := make([]string, len(m.Origins))
@@ -470,8 +565,11 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 }
 
 // Preview implements API. The snippet comes from the first previewBytes of
-// the file; a file that is not text has an empty snippet.
-func (s *Service) Preview(ctx context.Context, cid string) (Preview, error) {
+// the file; a file that is not text has an empty snippet. Each Preview
+// emits an app.preview event.
+func (s *Service) Preview(ctx context.Context, cid string) (_ Preview, err error) {
+	ctx, _ = oplog.Ensure(ctx)
+	defer s.logFetch(ctx, "app.preview", cid, time.Now(), &err)
 	if err := validateCID(cid); err != nil {
 		return Preview{}, err
 	}
@@ -502,8 +600,11 @@ func (s *Service) Preview(ctx context.Context, cid string) (Preview, error) {
 }
 
 // Open implements API. Without a known name the media type is sniffed from
-// the first bytes.
-func (s *Service) Open(ctx context.Context, cid string) (Content, error) {
+// the first bytes. Each Open emits an app.open event once the content was
+// located or could not be.
+func (s *Service) Open(ctx context.Context, cid string) (_ Content, err error) {
+	ctx, _ = oplog.Ensure(ctx)
+	defer s.logFetch(ctx, "app.open", cid, time.Now(), &err)
 	if err := validateCID(cid); err != nil {
 		return Content{}, err
 	}

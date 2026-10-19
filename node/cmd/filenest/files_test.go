@@ -313,3 +313,17 @@ func TestHumanBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestServerErrorNamesOperation(t *testing.T) {
+	te := newTestEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-FileNest-Op", "00000000000000e5")
+		apiError(w, http.StatusServiceUnavailable, "unavailable", "searching the network: no peers")
+	}))
+	t.Cleanup(srv.Close)
+	te.vars[nodeEnv] = srv.URL
+	if code := te.run(t.Context(), "search", "x"); code != 1 ||
+		!strings.Contains(te.err.String(), "no peers") || !strings.Contains(te.err.String(), "operation 00000000000000e5") {
+		t.Errorf("exit %d, stderr %s", code, te.err)
+	}
+}
