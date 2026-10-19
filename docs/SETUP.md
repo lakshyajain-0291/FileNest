@@ -30,6 +30,11 @@ VERSION=v0.1.0 scripts/release.sh            # dist/filenest_<v>_<os>_<arch>.zip
 cd desktop && npm ci && npm run dist          # desktop/dist/FileNest Setup 0.1.0.exe (on Windows)
 ```
 
+To publish instead, push a tag (`git tag -a v0.2.0 -m v0.2.0 && git push
+origin v0.2.0`): `.github/workflows/release.yml` builds the same files on
+GitHub and attaches them to a GitHub release (tags `v0.*` are marked as
+pre-releases).
+
 Each archive holds `filenest`, `ipfs` (Kubo, checksum-verified), the user
 guide and the licences; the desktop installer holds the app, `filenest` and
 `ipfs`. Build the desktop installer on each laptop platform you need
