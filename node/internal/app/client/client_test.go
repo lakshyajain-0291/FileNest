@@ -20,6 +20,10 @@ type fakeNode struct {
 	files    map[string]string
 	lastAdd  []string // names of the last add request
 	lastAuth string
+	// refuseStop makes stop requests fail as they do from another
+	// machine; stops counts the accepted ones.
+	refuseStop bool
+	stops      int
 }
 
 func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +55,13 @@ func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/files/"):
 		f.file(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/stop":
+		if f.refuseStop {
+			writeError(w, http.StatusForbidden, "forbidden", "a node can only be stopped from its own machine")
+			return
+		}
+		f.stops++
+		w.WriteHeader(http.StatusAccepted)
 	default:
 		http.NotFound(w, r)
 	}
@@ -223,6 +234,19 @@ func TestAPIErrors(t *testing.T) {
 	_, err = c.Search(t.Context(), SearchRequest{})
 	if !errors.As(err, &apiErr) || apiErr.Code != "invalid_argument" || !strings.Contains(err.Error(), "empty query") {
 		t.Errorf("empty Search = %v, want invalid_argument", err)
+	}
+}
+
+func TestStop(t *testing.T) {
+	node := &fakeNode{}
+	if err := newClient(t, node, "").Stop(t.Context()); err != nil || node.stops != 1 {
+		t.Errorf("Stop = %v after %d stop requests, want success after one", err, node.stops)
+	}
+	node.refuseStop = true
+	err := newClient(t, node, "").Stop(t.Context())
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden || !strings.Contains(err.Error(), "own machine") {
+		t.Errorf("refused Stop = %v, want the node's 403 Error", err)
 	}
 }
 

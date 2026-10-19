@@ -27,7 +27,9 @@ app then starts the node detached (`filenest start --no-browser`, its
 terminal output in `logs/start-output.log`) unless one already runs.
 Closing the window keeps the app in the tray and the node running;
 `--background` (used by *Start FileNest when I log in*) starts with no
-window; *Quit* stops the node only if this app started it.
+window; *Quit* stops the node only if this app started it. Stopping asks
+the node to shut down (`filenest stop`); only if that fails is its process
+terminated.
 
 ## Develop
 

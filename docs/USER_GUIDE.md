@@ -61,9 +61,14 @@ filenest start
 ```
 
 FileNest starts IPFS and the node, then opens **http://127.0.0.1:7080** in
-your browser. It runs until you press Ctrl+C in the terminal. Close the
-terminal or press Ctrl+C when you are done; your files stay in the network
-only while some node that holds them is running.
+your browser. It runs until you press Ctrl+C in the terminal, or until you
+run `filenest stop` in another one. Stop it when you are done; your files
+stay in the network only while some node that holds them is running.
+
+`filenest stop` stops the node running on this computer, however it was
+started (a terminal, the desktop app, Task Scheduler), and waits until it
+has stopped. It works only on the node's own computer: an access token
+lets someone use your node, not stop it.
 
 The web page has four parts:
 
@@ -113,6 +118,7 @@ filenest search "space shuttle" --limit 5 --threshold 0.3
 filenest get <CID> --out shuttle.pdf      # CID as printed by add and search
 filenest status                           # peers, index, IPFS and embedding service
 filenest info                             # home folder, network, is the node running, logs
+filenest stop                             # stop this computer's node
 filenest help                             # every command; filenest help <command> for one
 ```
 

@@ -46,11 +46,15 @@ with brute force over the same files.
    and waited the full 2 s acknowledgement timeout before failing over.
    *Fail fast for peers known to be disconnected (or remember recent
    failures), PLAN W10.*
-4. **A node cannot be stopped cleanly from outside on Windows.** The
-   desktop app's Stop and Quit, and `app_network.py down`, terminate the
-   process: no `node.stop` record, the routing table is not saved, IPFS is
-   killed with it. *Add `filenest stop` (asking the running node to shut
-   down over its loopback API) and use it from the app.*
+4. **Fixed (2026-10-19): a node could not be stopped cleanly from outside
+   on Windows.** The desktop app's Stop and Quit, and `app_network.py down`,
+   terminated the process: no `node.stop` record, the routing table not
+   saved, IPFS killed with it. Now `filenest stop` asks the node to shut
+   down over its loopback API (`POST /api/v1/node/stop`), as Ctrl+C does,
+   and waits until it has freed its ports; the app and the script use it
+   and terminate the process only if it fails. On Windows a stop takes
+   about 0.5 s, leaves `node.stop` with an empty `err`, and the node can
+   be started again at once.
 5. **Search results from other nodes show a CID, not a name.** Names are
    kept only in the adding node's library, not in the index.
 6. **Embeddings depend on batching.** The same file embedded alone or in a

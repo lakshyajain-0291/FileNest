@@ -80,3 +80,17 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, toPreview(p))
 }
+
+// stopNode answers 202 and then shuts the node down. Only the node's own
+// machine may: a token lets someone on another machine use the node, not
+// turn it off for everyone.
+func (s *server) stopNode(w http.ResponseWriter, r *http.Request) {
+	if !fromThisMachine(r) {
+		writeError(w, http.StatusForbidden, codeForbidden, "a node can only be stopped from its own machine")
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+	// The HTTP server's shutdown waits for this request, so the answer
+	// is sent before the node stops serving.
+	s.stop()
+}

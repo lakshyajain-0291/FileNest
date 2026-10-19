@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -93,4 +94,65 @@ func TestLoopbackSafeHost(t *testing.T) {
 			t.Errorf("loopbackSafeHost(%q) = %v, want %v", host, got, want)
 		}
 	}
+}
+
+// Only the node's own machine may stop it, even a LAN client with a valid
+// token; the stop comes after the answer.
+func TestStopNode(t *testing.T) {
+	cases := []struct {
+		name   string
+		build  func() *http.Request
+		status int
+		code   string
+	}{
+		{"loopback", func() *http.Request { return local("POST", "/api/v1/node/stop", nil) }, http.StatusAccepted, ""},
+		{"remote without token", func() *http.Request { return remote(local("POST", "/api/v1/node/stop", nil)) },
+			http.StatusUnauthorized, codeUnauthenticated},
+		{"remote with valid token", func() *http.Request {
+			return withBearer(remote(local("POST", "/api/v1/node/stop", nil)), "good")
+		}, http.StatusForbidden, codeForbidden},
+		{"loopback to a DNS name (rebinding)", func() *http.Request {
+			r := withBearer(local("POST", "/api/v1/node/stop", nil), "good")
+			r.Host = "attacker.example:7080"
+			return r
+		}, http.StatusForbidden, codeForbidden},
+		{"cross-site page in a local browser", func() *http.Request {
+			r := local("POST", "/api/v1/node/stop", nil)
+			r.Header.Set("Origin", "https://evil.example")
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			return r
+		}, http.StatusForbidden, codeForbidden},
+		{"GET", func() *http.Request { return local("GET", "/api/v1/node/stop", nil) },
+			http.StatusMethodNotAllowed, codeMethod},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			stops := 0
+			h := New(&fakeService{}, Options{Tokens: tokenSet{"good": true}, Stop: func() {
+				if rec.Code != http.StatusAccepted {
+					t.Errorf("stopped before answering (status %d)", rec.Code)
+				}
+				stops++
+			}})
+			h.ServeHTTP(rec, c.build())
+			if c.code != "" {
+				assertError(t, rec, c.status, c.code)
+			} else if rec.Code != c.status {
+				t.Errorf("status = %d, want %d: %s", rec.Code, c.status, rec.Body)
+			}
+			if want := map[bool]int{true: 1, false: 0}[c.status == http.StatusAccepted]; stops != want {
+				t.Errorf("Stop called %d times, want %d", stops, want)
+			}
+			if c.name == "GET" && rec.Header().Get("Allow") != "POST" {
+				t.Errorf("Allow = %q, want POST", rec.Header().Get("Allow"))
+			}
+		})
+	}
+}
+
+// Without a Stop function the node has no stop endpoint.
+func TestStopNodeDisabled(t *testing.T) {
+	assertError(t, serve(New(&fakeService{}, Options{}), local("POST", "/api/v1/node/stop", nil)),
+		http.StatusNotFound, codeNotFound)
 }

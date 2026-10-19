@@ -73,9 +73,15 @@ var commands = []command{
 	{"start", "[--headless] [--no-browser] [--public IP] [--relay-service] [--serve-lan] [port flags]",
 		"Run the node and open the web UI",
 		"Starts IPFS (downloaded on the first start), the peer-to-peer node and the web UI, and\n" +
-			"runs until Ctrl+C. Settings given here are remembered for the next start; turn one off\n" +
-			"with e.g. --serve-lan=false or --public=\"\".",
+			"runs until Ctrl+C or `filenest stop`. Settings given here are remembered for the next\n" +
+			"start; turn one off with e.g. --serve-lan=false or --public=\"\".",
 		(*cli).start},
+	{"stop", "",
+		"Stop this machine's node",
+		"Asks the node running on this machine to shut down, as Ctrl+C in its terminal does, and\n" +
+			"waits until it has stopped and freed its ports, so that it can be started again at once.\n" +
+			"Only the node's own machine can stop it.",
+		(*cli).stop},
 	{"add", "PATH...",
 		"Add files and folders to the network",
 		"Adds each file, and every file in each folder (recursively; hidden files and folders\n" +

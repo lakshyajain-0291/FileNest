@@ -179,6 +179,10 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	if err := checkPorts(plan.ports); err != nil {
 		return err
 	}
+	// `filenest stop` (POST /api/v1/node/stop) ends the node as Ctrl+C does.
+	ctx, stopNode := context.WithCancel(ctx)
+	defer stopNode()
+	plan.http.Stop = stopNode
 
 	fmt.Fprintf(c.stdout, "Starting FileNest on network %q (the first start downloads IPFS and may take a minute)...\n",
 		cfg.Network.Name)
@@ -344,12 +348,9 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 		return startPlan{}, err
 	}
 	s, b := cfg.Node, cfg.Network
-	ip, proto := "0.0.0.0", "ip4"
-	if s.PublicIP != "" {
-		ip = s.PublicIP
-		if net.ParseIP(ip).To4() == nil {
-			proto = "ip6"
-		}
+	ip, proto := listenIP(s), "ip4"
+	if net.ParseIP(ip).To4() == nil {
+		proto = "ip6"
 	}
 	p2pCfg := p2p.Config{
 		ListenAddrs:  []string{fmt.Sprintf("/%s/%s/tcp/%d", proto, ip, s.P2PPort)},
@@ -363,12 +364,6 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 	} else {
 		p2pCfg.RelayService = s.RelayService
 	}
-	httpHost := "127.0.0.1"
-	if s.ServeLAN {
-		httpHost = "" // all interfaces
-	}
-	grpcAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(s.GRPCPort))
-	httpAddr := net.JoinHostPort(httpHost, strconv.Itoa(s.UIPort))
 	return startPlan{
 		ipfs: kubo.Config{
 			Home:        home.Dir,
@@ -378,7 +373,7 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 			APIPort:     s.IPFSAPIPort,
 			Logger:      logger,
 		},
-		peer: daemon.Options{Overlay: overlayCfg, P2P: p2pCfg, APIAddr: grpcAddr},
+		peer: daemon.Options{Overlay: overlayCfg, P2P: p2pCfg, APIAddr: grpcAddr(s)},
 		service: service.Config{
 			Embedder:         b.Embedder,
 			LibraryPath:      home.LibraryPath(),
@@ -391,16 +386,48 @@ func planStart(home app.Home, cfg app.Config, selfID, version string, tokens htt
 		anchors:     anchorsOf(p2pCfg.Relays),
 		events:      logs.events,
 		http:        httpapi.Options{Tokens: tokens, Version: version, Logger: logger},
-		httpAddr:    httpAddr,
+		httpAddr:    httpAddr(s),
 		uiURL:       localURL(s.UIPort),
-		ports: []portUse{
-			{net.JoinHostPort(ip, strconv.Itoa(s.P2PPort)), "--p2p-port"},
-			{net.JoinHostPort(ip, strconv.Itoa(s.IPFSPort)), "--ipfs-port"},
-			{net.JoinHostPort("127.0.0.1", strconv.Itoa(s.IPFSAPIPort)), "--ipfs-api-port"},
-			{grpcAddr, "--grpc-port"},
-			{httpAddr, "--ui-port"},
-		},
+		ports:       nodePorts(s),
 	}, nil
+}
+
+// nodePorts are the TCP addresses a node with settings s listens on, with
+// the flags that change them: start checks that they are free, stop waits
+// until they are again.
+func nodePorts(s app.Settings) []portUse {
+	ip := listenIP(s)
+	return []portUse{
+		{net.JoinHostPort(ip, strconv.Itoa(s.P2PPort)), "--p2p-port"},
+		{net.JoinHostPort(ip, strconv.Itoa(s.IPFSPort)), "--ipfs-port"},
+		{net.JoinHostPort("127.0.0.1", strconv.Itoa(s.IPFSAPIPort)), "--ipfs-api-port"},
+		{grpcAddr(s), "--grpc-port"},
+		{httpAddr(s), "--ui-port"},
+	}
+}
+
+// listenIP is the IP of the peer-to-peer and IPFS swarm ports: the public
+// IP of a server, all interfaces on a laptop.
+func listenIP(s app.Settings) string {
+	if s.PublicIP != "" {
+		return s.PublicIP
+	}
+	return "0.0.0.0"
+}
+
+// grpcAddr is the gRPC API's address, on this machine only.
+func grpcAddr(s app.Settings) string {
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.GRPCPort))
+}
+
+// httpAddr is the web UI and HTTP API's address: this machine only, or all
+// interfaces with --serve-lan.
+func httpAddr(s app.Settings) string {
+	host := "127.0.0.1"
+	if s.ServeLAN {
+		host = ""
+	}
+	return net.JoinHostPort(host, strconv.Itoa(s.UIPort))
 }
 
 // anchorsOf returns the peer IDs of relay multiaddrs (ending in

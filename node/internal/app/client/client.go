@@ -254,6 +254,25 @@ func (c *Client) Get(ctx context.Context, cid string) (Content, error) {
 		Size: resp.ContentLength}, nil
 }
 
+// Stop asks the node to shut down. It returns once the node has accepted,
+// before the node has stopped. Only the node's own machine may ask: other
+// clients get an *Error with status 401 or 403.
+func (c *Client) Stop(ctx context.Context) error {
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/node/stop", nil, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		return responseError(resp)
+	}
+	return nil
+}
+
 // attachmentName is the file name of a Content-Disposition header reduced
 // to its last path element, or "" if there is no safe one.
 func attachmentName(header string) string {

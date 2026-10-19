@@ -20,6 +20,19 @@ func infoJSON(t *testing.T, te *testEnv) setupInfo {
 	return got
 }
 
+// setUIPort makes the joined node of te use the web UI port.
+func setUIPort(t *testing.T, te *testEnv, port int) {
+	t.Helper()
+	cfg, err := te.home.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Node.UIPort = port
+	if err := te.home.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInfoNotJoined(t *testing.T) {
 	te := newTestEnv(t)
 	got := infoJSON(t, te)
@@ -43,14 +56,7 @@ func TestInfoRunningAndStopped(t *testing.T) {
 		apiJSON(w, map[string]any{"files": []any{}})
 	}))
 	t.Cleanup(srv.Close)
-	cfg, err := te.home.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Node.UIPort = srv.Listener.Addr().(*net.TCPAddr).Port
-	if err := te.home.SaveConfig(cfg); err != nil {
-		t.Fatal(err)
-	}
+	setUIPort(t, te, srv.Listener.Addr().(*net.TCPAddr).Port)
 	if err := te.home.SaveNodeInfo(app.NodeInfo{Network: "lab", PID: 4242}); err != nil {
 		t.Fatal(err)
 	}
