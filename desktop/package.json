@@ -54,7 +54,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "FileNest-Setup-${version}.${ext}"
     },
     "linux": {
       "target": "AppImage",

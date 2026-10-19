@@ -20,14 +20,19 @@ Every machine runs the same `filenest` node; IPFS ships with it, so nobody
 installs anything else. The server differs only in how it is started
 (`--public <IP> --relay-service --serve-lan`).
 
-## 0. Build the release (once per version, on a development machine)
+## 0. Get or build the release
+
+Released versions are on
+[GitHub releases](https://github.com/lakshyajain-0291/FileNest/releases):
+download the installer or archive for each machine and skip to step 1. To
+build one yourself, on a development machine:
 
 Needs Go 1.26+, Node.js 20+, Git Bash or a Unix shell, and access to GitHub
 (Kubo's releases):
 
 ```bash
 VERSION=v0.1.0 scripts/release.sh            # dist/filenest_<v>_<os>_<arch>.zip|tar.gz + SHA256SUMS
-cd desktop && npm ci && npm run dist          # desktop/dist/FileNest Setup 0.1.0.exe (on Windows)
+cd desktop && npm ci && npm run dist          # desktop/dist/FileNest-Setup-0.1.0.exe (on Windows)
 ```
 
 To publish instead, push a tag (`git tag -a v0.2.0 -m v0.2.0 && git push
@@ -105,7 +110,7 @@ until the network is recreated.
 
 ## 4. The three laptops
 
-Give each laptop `FileNest Setup <v>.exe` and `lab-invite.fnet`. On each:
+Give each laptop `FileNest-Setup-<v>.exe` and `lab-invite.fnet`. On each:
 
 1. Run the installer. It is not signed: on "Windows protected your PC",
    choose *More info*, *Run anyway*.

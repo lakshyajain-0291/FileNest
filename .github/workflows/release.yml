@@ -90,7 +90,7 @@ jobs:
 
           | Download | For |
           |---|---|
-          | \`FileNest Setup ${TAG#v}.exe\` | Windows laptops and desktops: install, then double-click your network invitation (\`.fnet\`). |
+          | \`FileNest-Setup-${TAG#v}.exe\` | Windows laptops and desktops: install, then double-click your network invitation (\`.fnet\`). |
           | \`filenest_${TAG}_<os>_<arch>\` (.zip, .tar.gz) | the command line and servers: \`filenest join <invitation.fnet>\`, then \`filenest start\`. Keep \`filenest\` and \`ipfs\` together. |
           | \`SHA256SUMS\` | checksums of every file. |
 

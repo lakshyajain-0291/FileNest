@@ -32,7 +32,7 @@ Each archive holds the `filenest` program (`filenest.exe` on Windows), the
 IPFS program FileNest runs (`ipfs`, `ipfs.exe`), this guide and the
 licences. Nothing else needs installing; keep `filenest` and `ipfs` in the
 same folder. On Windows and with a screen, the desktop app's installer
-(`FileNest Setup <version>.exe`, see *Use the desktop app*) holds both too.
+(`FileNest-Setup-<version>.exe`, see *Use the desktop app*) holds both too.
 `SHA256SUMS` next to the archives lets you check your download
 (`sha256sum -c SHA256SUMS --ignore-missing`).
 
@@ -93,7 +93,7 @@ The status indicator in the top bar also leads to the Network page.
 ## Use the desktop app
 
 On a laptop or desktop you can use the **FileNest** app instead of a
-terminal: install it with `FileNest Setup <version>.exe` (it includes
+terminal: install it with `FileNest-Setup-<version>.exe` (it includes
 `filenest`). Open your invitation (`.fnet`) by double-clicking it, or
 start FileNest and choose it when asked: the app joins the network, starts
 your node in the background (IPFS included, nothing to set up) and shows

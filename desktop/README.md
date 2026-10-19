@@ -56,7 +56,7 @@ FILENEST_HOME=../var/appnet/L2 npm start
 ## Package
 
 ```bash
-npm run dist      # builds ../bin/filenest, then dist/FileNest Setup <version>.exe
+npm run dist      # builds ../bin/filenest, then dist/FileNest-Setup-<version>.exe
 ```
 
 `build:node` builds `../bin/filenest(.exe)` and fetches Kubo's
