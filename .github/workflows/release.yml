@@ -22,8 +22,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: node/go.mod
+          cache-dependency-path: node/go.sum
       - name: Build the archives (filenest + ipfs per platform)
-        run: VERSION="$GITHUB_REF_NAME" ./scripts/release.sh
+        run: VERSION="$GITHUB_REF_NAME" bash scripts/release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: archives
@@ -41,6 +42,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: node/go.mod
+          cache-dependency-path: node/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
