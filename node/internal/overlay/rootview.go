@@ -18,16 +18,26 @@ const rootSnapshotPeers = 3
 
 // rootView is this peer's copy of T_1, the state of every depth-1 tagging
 // vector it knows, keyed by k(t,1). It starts from genesis and merges
-// snapshots and gossip by newer, so updates may arrive in any order.
+// snapshots and gossip by newer, so updates may arrive in any order. Merged
+// states are written through to state: after the whole network restarted,
+// a root created by indexing would otherwise be known only to its replicas,
+// and a search started elsewhere would leave it out and still be complete.
 type rootView struct {
+	state stateStore
+	// saving serialises merges with their writes, so that the file gets a
+	// root's states in the order they were merged while readers, which
+	// take only mu, never wait for a write.
+	saving sync.Mutex
+
 	mu    sync.RWMutex
 	roots map[hierarchy.Key]hierarchy.Centroid
 	// prior holds the genesis count of each genesis root (fixed).
 	prior map[hierarchy.Key]uint64
 }
 
-func newRootView(genesis []hierarchy.Centroid) *rootView {
+func newRootView(genesis []hierarchy.Centroid, state stateStore) *rootView {
 	v := &rootView{
+		state: state,
 		roots: make(map[hierarchy.Key]hierarchy.Centroid, len(genesis)),
 		prior: make(map[hierarchy.Key]uint64, len(genesis)),
 	}
@@ -51,10 +61,34 @@ func (v *rootView) indexedUnder(key hierarchy.Key) bool {
 }
 
 // merge stores c for key if it is unknown or newer, and reports whether it
-// did.
+// did. The view is refreshed from peers when a Node starts, so a failed
+// write, which the state file logs, costs only freshness after a restart
+// and does not fail the merge.
 func (v *rootView) merge(key hierarchy.Key, c hierarchy.Centroid) bool {
+	v.saving.Lock()
+	defer v.saving.Unlock()
+	v.mu.Lock()
+	accepted := v.put(key, c)
+	v.mu.Unlock()
+	if accepted {
+		_ = v.state.saveRoot(key, c)
+	}
+	return accepted
+}
+
+// restore merges states loaded from the stateStore, without writing them
+// back.
+func (v *rootView) restore(roots []hierarchy.Candidate) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	for _, r := range roots {
+		v.put(r.Key, r.Centroid)
+	}
+}
+
+// put stores c for key if it is unknown or newer, and reports whether it
+// did. The caller holds v.mu.
+func (v *rootView) put(key hierarchy.Key, c hierarchy.Centroid) bool {
 	if stored, ok := v.roots[key]; ok && !newer(c, stored) {
 		return false
 	}

@@ -79,12 +79,14 @@ func (h *hostedNode) putChild(key hierarchy.Key, c hierarchy.Centroid) {
 	h.children = append(h.children, hierarchy.Candidate{Key: key, Centroid: c})
 }
 
-// mergeChild merges a replicated child state by newer. The caller holds h.mu.
-func (h *hostedNode) mergeChild(key hierarchy.Key, c hierarchy.Centroid) {
+// mergeChild merges a replicated child state by newer and reports whether
+// it was stored. The caller holds h.mu.
+func (h *hostedNode) mergeChild(key hierarchy.Key, c hierarchy.Centroid) bool {
 	if i, ok := h.childAt[key]; ok && !newer(c, h.children[i].Centroid) {
-		return
+		return false
 	}
 	h.putChild(key, c)
+	return true
 }
 
 // mergeEntry inserts e, or unions its origins into the stored entry of the
@@ -135,16 +137,19 @@ func (h *hostedNode) matches(q hierarchy.Vector, beta float64) []Match {
 	return out
 }
 
-// store holds the nodes this peer hosts, keyed by k(t,d).
+// store holds the nodes this peer hosts, keyed by k(t,d). Changes are
+// written through to state under the changed node's lock, so the order of
+// writes to a node is the order of its changes.
 type store struct {
 	depth int // D
+	state stateStore
 
 	mu    sync.RWMutex
 	nodes map[hierarchy.Key]*hostedNode
 }
 
-func newStore(depth int) *store {
-	return &store{depth: depth, nodes: make(map[hierarchy.Key]*hostedNode)}
+func newStore(depth int, state stateStore) *store {
+	return &store{depth: depth, state: state, nodes: make(map[hierarchy.Key]*hostedNode)}
 }
 
 // get returns the node with key, or nil if this peer holds no state for it.
@@ -176,7 +181,8 @@ func (s *store) getOrCreate(r ref, state hierarchy.Centroid) (h *hostedNode, cre
 // merge applies replicated state, creating the node from it if this peer
 // holds none: the node's centroid and each child by newer, each entry by
 // union of origins. Merging is idempotent and order-tolerant, so deltas and
-// snapshots may arrive in any order and more than once.
+// snapshots may arrive in any order and more than once. What changed is
+// written through; a merge that changed nothing writes nothing.
 func (s *store) merge(rs replicaState) error {
 	h, created := s.getOrCreate(rs.ref, rs.state)
 	if h.ref.depth != rs.ref.depth {
@@ -184,16 +190,40 @@ func (s *store) merge(rs replicaState) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	changed := created
 	if !created && newer(rs.state, h.state) {
 		h.state = rs.state
+		changed = true
 	}
+	save := replicaState{ref: h.ref}
 	for _, c := range rs.children {
-		h.mergeChild(c.Key, c.Centroid)
+		if h.mergeChild(c.Key, c.Centroid) {
+			save.children = append(save.children, c)
+		}
 	}
 	for _, e := range rs.entries {
-		h.mergeEntry(e.cid, e.entry)
+		if stored, added := h.mergeEntry(e.cid, e.entry); added {
+			save.entries = append(save.entries, keyedEntry{cid: e.cid, entry: stored})
+		}
 	}
-	return nil
+	if !changed && len(save.children) == 0 && len(save.entries) == 0 {
+		return nil
+	}
+	save.state = h.state
+	return s.state.saveNode(save)
+}
+
+// restore adds a node loaded from the stateStore, without writing it back.
+func (s *store) restore(rs replicaState) {
+	h, _ := s.getOrCreate(rs.ref, rs.state)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range rs.children {
+		h.putChild(c.Key, c.Centroid)
+	}
+	for _, e := range rs.entries {
+		h.entries[e.cid] = e.entry
+	}
 }
 
 // counts returns the number of hosted nodes and of leaf entries.

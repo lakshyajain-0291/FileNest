@@ -59,6 +59,13 @@ type Config struct {
 	// experiments; the events and their attributes are specified in
 	// docs/TRACING.md. Nil disables tracing at no cost.
 	Trace *slog.Logger
+	// StatePath is the file in which the Node keeps the state it holds for
+	// the network (hosted tagging vectors with their children and entries,
+	// dedup records, the root view and H_p) so that a Node started later on
+	// the same file resumes with it. It is created if it does not exist,
+	// and only one Node at a time can use it. Empty keeps the state in
+	// memory only.
+	StatePath string
 }
 
 // Query is a semantic search request.

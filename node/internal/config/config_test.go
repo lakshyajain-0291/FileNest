@@ -54,6 +54,7 @@ func TestLoad(t *testing.T) {
 		Shrink:              []float64{1, 0.8, 0.5},
 		RootPublishInterval: 5 * time.Second,
 		Logger:              slog.New(slog.DiscardHandler),
+		StatePath:           "overlay.db",
 	}
 	cfg, err := Load(writeGenesis(t, validGenesis()), local)
 	if err != nil {
@@ -78,6 +79,7 @@ func TestLoad(t *testing.T) {
 		Shrink:              local.Shrink,
 		RootPublishInterval: local.RootPublishInterval,
 		Logger:              local.Logger,
+		StatePath:           local.StatePath,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config =\n%+v\nwant\n%+v", cfg, want)

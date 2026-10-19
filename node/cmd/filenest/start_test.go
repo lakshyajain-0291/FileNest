@@ -158,8 +158,8 @@ func TestPlanStartLaptop(t *testing.T) {
 	if plan.httpAddr != "127.0.0.1:7080" || plan.uiURL != "http://127.0.0.1:7080" {
 		t.Errorf("http %q, ui %q", plan.httpAddr, plan.uiURL)
 	}
-	if plan.peer.Overlay.Model != "test-model" {
-		t.Errorf("overlay config not from the bundle's genesis: %+v", plan.peer.Overlay)
+	if plan.peer.Overlay.Model != "test-model" || plan.peer.Overlay.StatePath != home.StatePath() {
+		t.Errorf("overlay config not from the bundle's genesis with the home's state file: %+v", plan.peer.Overlay)
 	}
 	if want := []network.PeerID{"12D3KooWOther"}; plan.anchorServe || !slices.Equal(plan.anchors, want) {
 		t.Errorf("anchor serve %v, anchors %q; want a laptop anchoring at its relays %q", plan.anchorServe, plan.anchors, want)

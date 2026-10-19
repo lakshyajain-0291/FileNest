@@ -80,7 +80,7 @@ so a failure seen in a browser or the CLI can be found in the logs.
 | `replica.failover` | sender, when an attempt fails and another replica is tried | `proto`, `key`, `to` (the replica that failed), `attempt` (1-based), `err` |
 | `sync.send` | primary, per replica | `node`, `depth`, `to`, `ok` |
 | `sync.apply` | replica, after merging | `node`, `depth`, `from` |
-| `node.pull` | peer about to act on a node it holds no state for (QUERY, INDEX without create, SYNC of a node with count above 1, ORIGIN), once it has asked the other replicas of the node's key for their state; concurrent needs of one node share one pull | `node`, `depth`, `found` (some replica held the node), `from` (number of replicas whose state was merged), `children`, `entries` (held after merging), `ms` |
+| `node.pull` | peer about to act on a node it holds no state for (QUERY, INDEX without create, SYNC of a node with count above 1, ORIGIN), or after a restart for each node restored from its state file, once it has asked the other replicas of the node's key for their state; concurrent needs of one node share one pull | `node`, `depth`, `found` (some replica held the node), `from` (number of replicas whose state was merged), `children`, `entries` (held after merging), `ms` |
 
 ### Depth-1 view and deduplication (paper §4.2, §5.2)
 

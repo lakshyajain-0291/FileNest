@@ -10,7 +10,7 @@ Phase 0  W0 foundation (contracts, hierarchy, memnet)          ── done
 Phase 1  W1 p2p │ W2 overlay │ W3 daemon │ W4 embedder │ W5 client   ── done
 Phase 2  W6 integration: e2e on real libp2p, CI                ── done
          embedder deployed to 192.0.2.10 (GPU, port 50051)      ── done
-Phase 3  evaluation harness, churn re-replication, persistence
+Phase 3  evaluation harness, churn re-replication, persistence (W9 done)
 ```
 
 ## Rules for every workstream
@@ -294,7 +294,13 @@ Each is independent of the others and builds on the existing contracts.
   hosted node changes, push its state to new members; a "not hosted" reply
   for QUERY so an empty newcomer is not mistaken for an empty subtree.
 * **W9 Persistence** (overlay store behind an interface): hosted nodes,
-  `H_p` and dedup records survive restarts.
+  `H_p` and dedup records survive restarts. **Done**: `overlay.stateStore`
+  with a bbolt state file selected by `overlay.Config.StatePath`
+  (`overlay.db` in the app's home), the root view persisted too, restored
+  nodes pulled from their replicas on start; see `ARCHITECTURE.md` §4
+  (Persistence). New dependency: `go.etcd.io/bbolt` (pure Go, one file,
+  crash-safe transactions; SQLite would need cgo or a much larger
+  translation of it).
 * **W10 Lookup cache** (p2p): short-lived `ClosestPeers` cache; every hop
   currently pays a full Kademlia lookup.
 * **W11 Content types** (python `extract`): PDF and other formats; images

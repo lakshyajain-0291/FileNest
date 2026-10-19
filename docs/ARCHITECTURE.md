@@ -100,6 +100,30 @@ replication mechanism instead of two.
 * **Dedup state**: the local table `H_p` and the dedup records whose key it
   is responsible for.
 
+**Persistence** (an engineering addition; the paper assumes peers keep
+their state). All of the above survives a restart when the node is given a
+state file (`overlay.Config.StatePath`; `filenest start` uses
+`overlay.db` in its home, `filenestd` and tests keep state in memory). The
+in-memory maps stay the working copy that operations read; every change
+(INDEX applied, SYNC or pulled state merged, origin added, dedup record or
+`H_p` entry stored, root view merged) is written through under the lock
+that orders it, and before the request that caused it is acknowledged, so
+a replica never acknowledges what it would forget. The file is a bbolt
+database: one file, atomic durable transactions, so a kill leaves the last
+completed write and never part of one. Records are `wire.v1` messages
+decoded by the same validating codec as peer messages, and the file is
+bound to its network (a digest of the genesis parameters), so a damaged or
+foreign file stops the node instead of being loaded. `Start` restores the
+state before registering any handler, merges each hosted root's own state
+into the root view and gossips it (writes are gossiped only once per
+publish interval, so the last ones may never have left the peer), and then
+pulls every restored node from its other replicas in the background to
+merge the writes it missed while down. The root view is persisted too:
+after the whole network restarted, a root that indexing created is in no
+genesis, and gossip alone would not reliably bring it back to every peer;
+a peer missing it would leave it out of searches and still report them
+complete.
+
 The routing state of a child lives in its parent's children table, because
 both the creation rule and the pruning test consult it there; the child's
 responsible peer keeps the same values as its own state (and is the
@@ -147,9 +171,9 @@ order; queries start at `r_j, j ~ π`. The peer that applies a write sends
 `SYNC` deltas (own state + changed child or entry) to the others, which merge
 last-writer-wins by count, so deltas are idempotent and order-tolerant.
 
-Replica sets change when peers leave, join or restart: the DHT then names a
-new member that holds no state for the node. Such a peer must not answer as
-an empty subtree. Whenever it has to act on a node it does not hold (QUERY,
+Replica sets change when peers leave or join: the DHT then names a new
+member that holds no state for the node (as is a peer restarted without a
+state file). Such a peer must not answer as an empty subtree. Whenever it has to act on a node it does not hold (QUERY,
 INDEX, SYNC, ORIGIN), it first pulls the node's full state from the other
 members of the replica set (`/filenest/node/1`) and merges it: lazy
 re-replication. Dedup lookups likewise ask further replicas when one has no
@@ -206,8 +230,9 @@ modalities (§4.1 allows jointly trained image/text encoders).
   of a set leave before that happens, the node is lost; a node created
   partially (when no replica could be reached during the pull) stays
   partial.
-* **Persistence.** Hosted state is in memory; a restarted peer relies on
-  its replicas.
+* **Persistence.** A restarted peer serves the state it had until the
+  background pull of its nodes has merged what it missed; a node created
+  while it was down reaches it only lazily, when an operation touches it.
 * **Lookup cost.** Every hop performs a Kademlia lookup for the replica
   set; no cache yet.
 * **At-least-once delivery.** INDEX retries after a lost acknowledgment can

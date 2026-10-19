@@ -15,12 +15,13 @@ import (
 // Lazy re-replication. A node's replica set is whatever the locator ranks
 // closest to its key now, so when a member leaves, the next-closest peer
 // joins the set without ever having received the node's writes, and a
-// member that restarts comes back empty. Such a peer must not act on the
-// node from nothing: answering a QUERY with an empty subtree would be a
-// silent miss, and building the node from one SYNC delta or from an INDEX
-// target would leave its children or entries incomplete. So before it acts
-// on a node it holds no state for, a peer pulls the node from the other
-// members of the replica set.
+// member that restarts without a state file comes back empty (one with a
+// state file pulls its nodes once it has started: catchUp). Such a peer
+// must not act on the node from nothing: answering a QUERY with an empty
+// subtree would be a silent miss, and building the node from one SYNC
+// delta or from an INDEX target would leave its children or entries
+// incomplete. So before it acts on a node it holds no state for, a peer
+// pulls the node from the other members of the replica set.
 
 // pullGroup shares concurrent pulls: one pull per key is in flight, and
 // every caller acting on that node meanwhile waits for it.

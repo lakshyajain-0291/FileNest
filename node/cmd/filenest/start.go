@@ -339,7 +339,8 @@ type startPlan struct {
 func planStart(home app.Home, cfg app.Config, selfID, version string, tokens httpapi.TokenChecker,
 	logs nodeLogs) (startPlan, error) {
 	logger := logs.log
-	overlayCfg, err := config.Parse(cfg.Network.Genesis, config.Local{Logger: logger, Trace: logs.events})
+	overlayCfg, err := config.Parse(cfg.Network.Genesis,
+		config.Local{Logger: logger, Trace: logs.events, StatePath: home.StatePath()})
 	if err != nil {
 		return startPlan{}, err
 	}

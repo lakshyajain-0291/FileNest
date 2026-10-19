@@ -27,6 +27,7 @@ type Local struct {
 	RootPublishInterval time.Duration
 	Logger              *slog.Logger
 	Trace               *slog.Logger
+	StatePath           string
 }
 
 // Load reads the genesis file at path and returns Parse's configuration of
@@ -97,5 +98,6 @@ func parse(data []byte, local Local) (overlay.Config, error) {
 		RootPublishInterval: local.RootPublishInterval,
 		Logger:              local.Logger,
 		Trace:               local.Trace,
+		StatePath:           local.StatePath,
 	}, nil
 }

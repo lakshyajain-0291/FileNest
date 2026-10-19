@@ -82,7 +82,8 @@ func Start(ctx context.Context, opts Options) (_ *Daemon, err error) {
 		return nil, fmt.Errorf("create overlay node: %w", err)
 	}
 	if err := node.Start(ctx); err != nil {
-		return nil, fmt.Errorf("start overlay node: %w", err)
+		// Close releases the state file New opened.
+		return nil, errors.Join(fmt.Errorf("start overlay node: %w", err), closeErr("overlay node", node.Close()))
 	}
 
 	d := &Daemon{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -213,8 +214,7 @@ func (n *Node) handleDedupPut(_ context.Context, _ network.PeerID, payload []byt
 	if err != nil {
 		return nil, err
 	}
-	n.records.putFirst(cid, rec)
-	return nil, nil
+	return nil, n.records.putFirst(cid, rec)
 }
 
 // handleOrigin serves ProtoOrigin. A leaf this peer holds no state for is
@@ -256,8 +256,14 @@ func (n *Node) handleOrigin(ctx context.Context, _ network.PeerID, payload []byt
 		Node:   wireState(h.ref, h.state),
 		Change: &wirev1.SyncRequest_Entry{Entry: wireEntry(req.GetCid(), e)},
 	}
+	if changed {
+		err = n.state.saveNode(replicaState{ref: h.ref, state: h.state, entries: []keyedEntry{{cid: req.GetCid(), entry: e}}})
+	}
 	h.mu.Unlock()
 
+	if err != nil {
+		return nil, err
+	}
 	if !changed {
 		return nil, nil // the origin was known: nothing added or traced
 	}
@@ -277,13 +283,18 @@ type seenCID struct {
 	isOrigin bool
 }
 
-// seenCIDs is the local table H_p (paper Section 5.2).
+// seenCIDs is the local table H_p (paper Section 5.2). Entries are written
+// through to state under mu, in the order they are put.
 type seenCIDs struct {
+	state stateStore
+
 	mu   sync.Mutex
 	cids map[string]seenCID
 }
 
-func newSeenCIDs() *seenCIDs { return &seenCIDs{cids: make(map[string]seenCID)} }
+func newSeenCIDs(state stateStore) *seenCIDs {
+	return &seenCIDs{state: state, cids: make(map[string]seenCID)}
+}
 
 func (s *seenCIDs) get(cid string) (seenCID, bool) {
 	s.mu.Lock()
@@ -292,20 +303,36 @@ func (s *seenCIDs) get(cid string) (seenCID, bool) {
 	return c, ok
 }
 
+// put records c for cid. H_p only spares dedup lookups, so a failed write,
+// which the state file logs, costs one lookup after a restart and does not
+// fail the operation that learned c.
 func (s *seenCIDs) put(cid string, c seenCID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cids[cid] = c
+	_ = s.state.saveSeen(cid, c)
+}
+
+// restore adds entries loaded from the stateStore, without writing them
+// back.
+func (s *seenCIDs) restore(cids map[string]seenCID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.Copy(s.cids, cids)
 }
 
 // dedupStore holds the dedup records whose key this peer is in the replica
 // set of. Records are immutable: the first one stored for a CID wins.
 type dedupStore struct {
+	state stateStore
+
 	mu      sync.Mutex
 	records map[string]dedupRecord
 }
 
-func newDedupStore() *dedupStore { return &dedupStore{records: make(map[string]dedupRecord)} }
+func newDedupStore(state stateStore) *dedupStore {
+	return &dedupStore{state: state, records: make(map[string]dedupRecord)}
+}
 
 func (s *dedupStore) get(cid string) (dedupRecord, bool) {
 	s.mu.Lock()
@@ -314,10 +341,26 @@ func (s *dedupStore) get(cid string) (dedupRecord, bool) {
 	return r, ok
 }
 
-func (s *dedupStore) putFirst(cid string, r dedupRecord) {
+// putFirst stores r for cid unless a record is stored already. The record
+// is written through first and kept only if the write succeeds, so the
+// peer never acknowledges a record it would forget in a restart.
+func (s *dedupStore) putFirst(cid string, r dedupRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.records[cid]; !ok {
-		s.records[cid] = r
+	if _, ok := s.records[cid]; ok {
+		return nil
 	}
+	if err := s.state.saveRecord(cid, r); err != nil {
+		return err
+	}
+	s.records[cid] = r
+	return nil
+}
+
+// restore adds records loaded from the stateStore, without writing them
+// back.
+func (s *dedupStore) restore(records map[string]dedupRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.Copy(s.records, records)
 }

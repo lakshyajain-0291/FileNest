@@ -29,6 +29,9 @@ const HomeEnv = "FILENEST_HOME"
 //	tokens.json    access tokens of thin clients (hashes only)
 //	library.json   files added through this node
 //	node.json      addresses of the last started node
+//	overlay.db     the node's share of the network's index (the tagging
+//	               vectors and dedup records it hosts, its root view and
+//	               the CIDs it indexed), kept across restarts
 //	ipfs/, bin/    managed IPFS repository and binary
 //	logs/          filenest.log (for people), trace.jsonl (event log,
 //	               docs/TRACING.md); each rotated to *.1 at LogLimit
@@ -84,6 +87,9 @@ func (h Home) TokensPath() string { return filepath.Join(h.Dir, "tokens.json") }
 // LibraryPath is the record of files added through this node
 // (service.Config.LibraryPath).
 func (h Home) LibraryPath() string { return filepath.Join(h.Dir, "library.json") }
+
+// StatePath is the node's overlay state (overlay.Config.StatePath).
+func (h Home) StatePath() string { return filepath.Join(h.Dir, "overlay.db") }
 
 // NodeInfoPath is the runtime information written by `filenest start`.
 func (h Home) NodeInfoPath() string { return filepath.Join(h.Dir, "node.json") }

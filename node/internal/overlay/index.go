@@ -148,8 +148,9 @@ func (n *Node) handleIndex(ctx context.Context, from network.PeerID, payload []b
 // applyIndex applies an INDEX to the target node: create it (on create) or
 // adopt the sender's state for it (if unknown), absorb the embedding, and
 // then either store the entry (leaf) or apply the creation rule over the
-// children. It returns the SYNC delta, at a routing node the step that the
-// next hop must take, and whether the node's state was adopted.
+// children; the change is written through before the lock is released. It
+// returns the SYNC delta, at a routing node the step that the next hop must
+// take, and whether the node's state was adopted.
 func (n *Node) applyIndex(in indexInput) (delta *wirev1.SyncRequest, next *step, adopted bool, err error) {
 	init := in.state
 	if in.create {
@@ -169,17 +170,24 @@ func (n *Node) applyIndex(in indexInput) (delta *wirev1.SyncRequest, next *step,
 		h.state = h.state.Absorb(in.embedding)
 	}
 	delta = &wirev1.SyncRequest{Node: wireState(h.ref, h.state)}
+	save := replicaState{ref: h.ref, state: h.state}
 
 	if h.ref.depth == n.codec.depth {
 		e, _ := h.mergeEntry(in.cid, entry{embedding: in.embedding, origins: []network.PeerID{in.origin}})
 		delta.Change = &wirev1.SyncRequest_Entry{Entry: wireEntry(in.cid, e)}
-		return delta, nil, adopted, nil
+		save.entries = []keyedEntry{{cid: in.cid, entry: e}}
+	} else {
+		d := h.ref.depth + 1
+		st := decide(n.cfg.Schedule, d, in.embedding, h.children)
+		h.putChild(st.key, st.after)
+		delta.Change = &wirev1.SyncRequest_Child{Child: wireState(ref{key: st.key, depth: d}, st.after)}
+		save.children = []hierarchy.Candidate{{Key: st.key, Centroid: st.after}}
+		next = &st
 	}
-	d := h.ref.depth + 1
-	st := decide(n.cfg.Schedule, d, in.embedding, h.children)
-	h.putChild(st.key, st.after)
-	delta.Change = &wirev1.SyncRequest_Child{Child: wireState(ref{key: st.key, depth: d}, st.after)}
-	return delta, &st, adopted, nil
+	if err := n.state.saveNode(save); err != nil {
+		return nil, nil, false, err
+	}
+	return delta, next, adopted, nil
 }
 
 // advance continues an applied INDEX: to the chosen child's replica set,

@@ -26,6 +26,7 @@ type Node struct {
 	codec    codec
 	replicas replicaSet
 
+	state   stateStore  // where the state below survives restarts
 	store   *store      // hosted tagging vectors
 	pulls   *pullGroup  // lazy re-replication in flight
 	roots   *rootView   // T_1
@@ -38,8 +39,9 @@ type Node struct {
 	life lifecycle
 }
 
-// New validates cfg and returns a Node that will communicate over net. The
-// Node does not touch the network until Start.
+// New validates cfg and returns a Node that will communicate over net. It
+// opens the state file (Config.StatePath), which Start loads and Close
+// closes; the Node does not touch the network until Start.
 func New(net network.Network, cfg Config) (*Node, error) {
 	if net == nil {
 		return nil, invalidf("nil network")
@@ -49,13 +51,18 @@ func New(net network.Network, cfg Config) (*Node, error) {
 		return nil, err
 	}
 	depth := cfg.Schedule.MaxDepth()
+	c := codec{dim: cfg.Dimension, depth: depth}
+	state, err := openState(cfg, c)
+	if err != nil {
+		return nil, err
+	}
 	trace := newTrace(cfg.Trace, net.Self())
 	return &Node{
 		net:   net,
 		cfg:   cfg,
 		log:   cfg.Logger,
 		trace: trace,
-		codec: codec{dim: cfg.Dimension, depth: depth},
+		codec: c,
 		replicas: replicaSet{
 			net:     net,
 			size:    cfg.Replication,
@@ -64,14 +71,15 @@ func New(net network.Network, cfg Config) (*Node, error) {
 			draw:    rand.Float64,
 			trace:   trace,
 		},
-		store:   newStore(depth),
+		state:   state,
+		store:   newStore(depth, state),
 		pulls:   newPullGroup(),
-		roots:   newRootView(cfg.Roots),
+		roots:   newRootView(cfg.Roots, state),
 		dirty:   &dirtyRoots{},
 		notices: newNoticeBoard(),
 		queries: newQueryRegistry(),
-		seen:    newSeenCIDs(),
-		records: newDedupStore(),
+		seen:    newSeenCIDs(state),
+		records: newDedupStore(state),
 	}, nil
 }
 
@@ -91,10 +99,18 @@ func (n *Node) handlers() map[network.Protocol]network.Handler {
 	}
 }
 
-// Start registers the protocol handlers, subscribes to root gossip and
-// merges the depth-1 view of connected peers into the genesis view.
+// Start restores the state saved by an earlier Node on the same state
+// file, registers the protocol handlers, subscribes to root gossip and
+// merges the depth-1 view of connected peers into its own. Restored nodes
+// are then pulled from their other replicas in the background, to catch up
+// with the writes missed while no Node ran.
 func (n *Node) Start(ctx context.Context) error {
+	var restored []ref
 	err := n.life.start(func() (func(), error) {
+		var err error
+		if restored, err = n.restore(); err != nil {
+			return nil, err
+		}
 		for p, h := range n.handlers() {
 			n.net.Handle(p, h)
 		}
@@ -109,6 +125,9 @@ func (n *Node) Start(ctx context.Context) error {
 		return err
 	}
 	n.life.spawn(n.runRootPublisher)
+	if len(restored) > 0 {
+		n.life.spawn(func(ctx context.Context) { n.catchUp(ctx, restored) })
+	}
 	n.fetchRootViews(ctx)
 	return nil
 }
@@ -119,11 +138,11 @@ func (n *Node) unregister() {
 	}
 }
 
-// Close stops background work and unregisters the handlers. It does not
-// close the network.
+// Close stops background work, unregisters the handlers and closes the
+// state file. It does not close the network.
 func (n *Node) Close() error {
 	n.life.stop(n.unregister)
-	return nil
+	return n.state.close()
 }
 
 // Deduplicate implements pre-indexing deduplication (paper Section 5.2):
