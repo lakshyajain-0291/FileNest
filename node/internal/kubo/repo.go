@@ -31,6 +31,7 @@ func prepareRepo(ctx context.Context, binary, repo string, cfg Config) error {
 		}
 		cmd := exec.CommandContext(ctx, binary, "init", "--empty-repo")
 		cmd.Env = environ(repo)
+		hideConsole(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("kubo: ipfs init: %w: %s", err, bytes.TrimSpace(out))
 		}

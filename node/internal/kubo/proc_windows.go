@@ -3,6 +3,8 @@ package kubo
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -40,4 +42,12 @@ func bindToParent(p *os.Process) (release func(), err error) {
 		return nil, fmt.Errorf("assign daemon to job object: %w", err)
 	}
 	return func() { _ = windows.CloseHandle(job) }, nil
+}
+
+// hideConsole starts ipfs without a console window. A filenest that has no
+// console itself (started by the desktop app, Task Scheduler or a service
+// manager) would otherwise give ipfs a new console window of its own, and
+// closing that window would kill IPFS.
+func hideConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }

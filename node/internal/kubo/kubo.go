@@ -53,6 +53,11 @@ const (
 	// stopTimeout is how long Stop waits after asking the daemon to shut
 	// down before killing it.
 	stopTimeout = 30 * time.Second
+	// restartDelay is how long a daemon that exited on its own waits before
+	// it is started again; it doubles while restarts keep failing or the
+	// daemon keeps exiting soon after, up to restartMaxDelay.
+	restartDelay    = time.Second
+	restartMaxDelay = time.Minute
 	// logTailSize is how much of the end of the daemon's log goes into
 	// errors.
 	logTailSize = 2 << 10
@@ -93,22 +98,35 @@ func (cfg Config) validate() error {
 	return nil
 }
 
-// Process is a running managed Kubo daemon.
+// Process is a running managed Kubo daemon. If the daemon exits on its own
+// (it crashed, or something killed it), it is started again, so IPFS comes
+// back without FileNest being restarted.
 type Process struct {
-	cmd     *exec.Cmd
 	apiURL  string
 	logPath string
 	client  *http.Client
 	log     *slog.Logger
-	release func() // ends bindToParent's hold on the daemon
+	// launch starts one daemon, replacing the log if truncate, appending
+	// to it otherwise.
+	launch func(truncate bool) (*daemon, error)
 
-	done     chan struct{} // closed once the daemon has exited
-	waitErr  error         // the daemon's exit status; read after done
-	ready    atomic.Bool   // set once Start succeeds
-	stopping atomic.Bool   // set by Stop: the exit is expected
+	mu      sync.Mutex
+	current *daemon // the daemon started last
 
+	ctx      context.Context // ends when Stop is called
+	cancel   context.CancelFunc
+	stopping atomic.Bool   // set by Stop: the daemon's exit is expected
+	done     chan struct{} // closed once supervision ended and no daemon runs
 	stopOnce sync.Once
-	stopErr  error
+	stopErr  error // set by supervise before done is closed
+}
+
+// daemon is one run of `ipfs daemon`.
+type daemon struct {
+	cmd     *exec.Cmd
+	started time.Time
+	exited  chan struct{} // closed once it has exited
+	err     error         // its exit status; read after exited
 }
 
 // Start makes sure the binary and the private repository exist, applies cfg
@@ -136,7 +154,45 @@ func Start(ctx context.Context, cfg Config) (*Process, error) {
 		return nil, err
 	}
 	logPath := filepath.Join(logDir, "ipfs.log")
-	logFile, err := os.Create(logPath)
+	runCtx, cancel := context.WithCancel(context.Background())
+	p := &Process{
+		apiURL:  "http://127.0.0.1:" + strconv.Itoa(cfg.APIPort),
+		logPath: logPath,
+		client:  &http.Client{Timeout: requestTimeout},
+		log:     log,
+		launch: func(truncate bool) (*daemon, error) {
+			return startDaemon(binary, repo, logPath, truncate)
+		},
+		ctx:    runCtx,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	d, err := p.launch(true)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := p.awaitReady(ctx, d); err != nil {
+		cancel()
+		_ = d.cmd.Process.Kill()
+		<-d.exited
+		return nil, fmt.Errorf("kubo: daemon did not start: %w; end of %s:\n%s", err, logPath, p.logTail())
+	}
+	p.current = d
+	log.Info("kubo: daemon running", "api", p.apiURL, "log", logPath)
+	go p.supervise(d)
+	return p, nil
+}
+
+// startDaemon starts `ipfs daemon` on repo, bound to this process
+// (bindToParent) and without a console window of its own (hideConsole). Its
+// output goes to logPath, replaced if truncate and appended to otherwise.
+func startDaemon(binary, repo, logPath string, truncate bool) (*daemon, error) {
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if truncate {
+		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	}
+	logFile, err := os.OpenFile(logPath, flags, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +202,7 @@ func Start(ctx context.Context, cfg Config) (*Process, error) {
 	cmd.Env = environ(repo)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
+	hideConsole(cmd)
 	err = cmd.Start()
 	// The child has its own handle on the log file now.
 	_ = logFile.Close()
@@ -158,25 +215,68 @@ func Start(ctx context.Context, cfg Config) (*Process, error) {
 		_ = cmd.Wait()
 		return nil, fmt.Errorf("kubo: %w", err)
 	}
+	d := &daemon{cmd: cmd, started: time.Now(), exited: make(chan struct{})}
+	go func() {
+		d.err = cmd.Wait()
+		release()
+		close(d.exited)
+	}()
+	return d, nil
+}
 
-	p := &Process{
-		cmd:     cmd,
-		apiURL:  "http://127.0.0.1:" + strconv.Itoa(cfg.APIPort),
-		logPath: logPath,
-		client:  &http.Client{Timeout: requestTimeout},
-		log:     log,
-		release: release,
-		done:    make(chan struct{}),
+// supervise watches the running daemon d until Stop. When a daemon exits
+// on its own it is started again after restartDelay, doubled while
+// attempts fail or the daemon keeps exiting within restartMaxDelay of its
+// start. On Stop it shuts the daemon down.
+func (p *Process) supervise(d *daemon) {
+	defer close(p.done)
+	delay := restartDelay
+	for {
+		select {
+		case <-p.ctx.Done():
+			p.stopErr = p.shutdown(d)
+			return
+		case <-d.exited:
+		}
+		if time.Since(d.started) >= restartMaxDelay {
+			delay = restartDelay
+		}
+		p.log.Error("kubo: daemon exited unexpectedly; starting it again",
+			"err", d.err, "in", delay, "log", p.logPath, "tail", p.logTail())
+		var next *daemon
+		for next == nil {
+			select {
+			case <-p.ctx.Done():
+				return // no daemon runs
+			case <-time.After(delay):
+			}
+			delay = min(2*delay, restartMaxDelay)
+			var err error
+			if next, err = p.restart(); err != nil {
+				p.log.Warn("kubo: daemon did not start again", "err", err, "retry_in", delay)
+			}
+		}
+		d = next
+		p.mu.Lock()
+		p.current = d
+		p.mu.Unlock()
+		p.log.Info("kubo: daemon running again", "api", p.apiURL)
 	}
-	go p.wait()
-	if err := p.awaitReady(ctx); err != nil {
-		_ = cmd.Process.Kill()
-		<-p.done
-		return nil, fmt.Errorf("kubo: daemon did not start: %w; end of %s:\n%s", err, logPath, p.logTail())
+}
+
+// restart starts a daemon and waits until its RPC API answers; Stop ends
+// the wait, and the daemon is killed if it does not get ready.
+func (p *Process) restart() (*daemon, error) {
+	d, err := p.launch(false)
+	if err != nil {
+		return nil, err
 	}
-	p.ready.Store(true)
-	log.Info("kubo: daemon running", "api", p.apiURL, "log", logPath)
-	return p, nil
+	if err := p.awaitReady(p.ctx, d); err != nil {
+		_ = d.cmd.Process.Kill()
+		<-d.exited
+		return nil, err
+	}
+	return d, nil
 }
 
 // ensureBinary returns the ipfs executable to run: cfg.Binary, or
@@ -203,19 +303,9 @@ func ensureBinary(ctx context.Context, cfg Config, log *slog.Logger) (string, er
 	return path, nil
 }
 
-// wait records the daemon's exit and reports an unexpected one.
-func (p *Process) wait() {
-	p.waitErr = p.cmd.Wait()
-	p.release()
-	close(p.done)
-	if p.ready.Load() && !p.stopping.Load() {
-		p.log.Error("kubo: daemon exited unexpectedly", "err", p.waitErr, "log", p.logPath, "tail", p.logTail())
-	}
-}
-
-// awaitReady polls the RPC API until it answers, the daemon exits, ctx ends
-// or startTimeout passes.
-func (p *Process) awaitReady(ctx context.Context) error {
+// awaitReady polls the RPC API until it answers, the daemon d exits, ctx
+// ends or startTimeout passes.
+func (p *Process) awaitReady(ctx context.Context, d *daemon) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	tick := time.NewTicker(readyPoll)
@@ -228,8 +318,8 @@ func (p *Process) awaitReady(ctx context.Context) error {
 			return nil
 		}
 		select {
-		case <-p.done:
-			return fmt.Errorf("ipfs daemon exited: %v", p.waitErr)
+		case <-d.exited:
+			return fmt.Errorf("ipfs daemon exited: %v", d.err)
 		case <-ctx.Done():
 			return fmt.Errorf("RPC API at %s not answering: %w", p.apiURL, ctx.Err())
 		case <-tick.C:
@@ -331,22 +421,24 @@ func dialable(addrs []string) []string {
 	return remote
 }
 
-// Stop shuts the daemon down gracefully, killing it after a timeout.
+// Stop shuts the daemon down gracefully, killing it after a timeout, and
+// ends its supervision.
 //
-// Stop is idempotent. It reports an error if the daemon had already exited
-// on its own with an error, or had to be killed.
+// Stop is idempotent. It reports an error if the daemon had to be killed.
 func (p *Process) Stop() error {
-	p.stopOnce.Do(func() { p.stopErr = p.stop() })
+	p.stopOnce.Do(func() {
+		p.stopping.Store(true)
+		p.cancel()
+	})
+	<-p.done
 	return p.stopErr
 }
 
-func (p *Process) stop() error {
-	p.stopping.Store(true)
+// shutdown asks the running daemon d to shut down and waits for it to exit,
+// killing it after stopTimeout.
+func (p *Process) shutdown(d *daemon) error {
 	select {
-	case <-p.done:
-		if p.waitErr != nil {
-			return fmt.Errorf("kubo: daemon had exited: %w", p.waitErr)
-		}
+	case <-d.exited:
 		return nil
 	default:
 	}
@@ -354,19 +446,18 @@ func (p *Process) stop() error {
 	err := p.call(ctx, "shutdown", nil)
 	cancel()
 	if err != nil {
-		// The daemon may already be going down, e.g. after the console's
-		// Ctrl+C reached it too; wait for it as usual.
+		// The daemon may already be going down; wait for it as usual.
 		p.log.Debug("kubo: shutdown request failed", "err", err)
 	}
 	select {
-	case <-p.done:
+	case <-d.exited:
 		return nil
 	case <-time.After(stopTimeout):
 	}
 	p.log.Warn("kubo: daemon did not shut down; killing it", "after", stopTimeout)
-	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := d.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("kubo: kill daemon: %w", err)
 	}
-	<-p.done
+	<-d.exited
 	return fmt.Errorf("kubo: daemon did not shut down within %v and was killed", stopTimeout)
 }

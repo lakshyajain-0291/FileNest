@@ -159,6 +159,14 @@ lab's network or VPN); if it is, tell the network's operator.
 is running a different model from the one the network was built with.
 Only the operator can fix this; searches would be meaningless until then.
 
+**"IPFS: Not reachable".** FileNest's IPFS stopped; FileNest starts it
+again within seconds (since v0.1.1), so wait a moment and refresh. With
+v0.1.0 started from the desktop app, IPFS ran in a black console window, and
+closing that window stopped it until the next start: use **Stop the node**
+and **Start the node** in the tray menu, and update. If it keeps stopping,
+`logs/ipfs.log` says why; an antivirus may be blocking `ipfs.exe` (it sits
+next to `filenest.exe`, in the app's `resources\bin` folder).
+
 **"port 5001 is in use".** Another program, often another IPFS such as IPFS
 Desktop, or a FileNest that is already running, uses one of FileNest's
 ports. Stop it, or pick other ports; FileNest remembers them for the next

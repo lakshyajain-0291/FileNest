@@ -283,3 +283,70 @@ func TestDaemonDiesWithParent(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// running returns the daemon p started last.
+func running(p *Process) *daemon {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current
+}
+
+// TestDaemonComesBack kills the daemon behind the node's back, as an
+// antivirus or a closed console window would, and checks that it is started
+// again on the same repository.
+func TestDaemonComesBack(t *testing.T) {
+	binary := testBinary(t)
+	p := startNode(t, binary, hex.EncodeToString(bytes.Repeat([]byte{5}, 32)), nil)
+	data := []byte("still here after a restart " + time.Now().String())
+	cid := add(t, p, data)
+
+	first := running(p)
+	if err := first.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-first.exited
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for running(p) == first || p.call(ctx, "id", nil) != nil {
+		if ctx.Err() != nil {
+			t.Fatal("the daemon was not started again")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	got, err := cat(ctx, p, cid)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("after the restart cat = %q, %v; want the content added before", got, err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	select {
+	case <-running(p).exited:
+	default:
+		t.Error("the restarted daemon still runs after Stop")
+	}
+}
+
+// TestStopWhileRestarting stops a node whose daemon has just died: Stop
+// returns at once, with nothing left running.
+func TestStopWhileRestarting(t *testing.T) {
+	binary := testBinary(t)
+	p := startNode(t, binary, hex.EncodeToString(bytes.Repeat([]byte{6}, 32)), nil)
+	first := running(p)
+	if err := first.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-first.exited
+	start := time.Now()
+	if err := p.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("Stop took %v while the daemon was down", took)
+	}
+	select {
+	case <-running(p).exited:
+	default:
+		t.Error("a daemon still runs after Stop")
+	}
+}
