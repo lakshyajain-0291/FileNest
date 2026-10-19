@@ -81,6 +81,27 @@ The web page has four parts:
 
 The status indicator in the top bar also leads to the Network page.
 
+## Use the desktop app
+
+On a laptop or desktop you can use the **FileNest** app instead of a
+terminal: install it with `FileNest Setup <version>.exe` (it includes
+`filenest`). On its first start it asks for your invitation (`.fnet`)
+and joins the network; after that it starts your node in the background
+and shows the same web page in its own window.
+
+* Closing the window leaves FileNest running in the system tray (the
+  FileNest icon next to the clock), so your files stay searchable. Click
+  the icon to bring the window back.
+* The tray menu adds files or whole folders (**Add a folder…**), starts or
+  stops the node, opens the logs folder and turns **Start FileNest when I
+  log in** on or off; with it on, the node starts at login without a
+  window.
+* **Quit FileNest** stops the node too, if the app started it. A node you
+  started with `filenest start` in a terminal keeps running.
+
+The app and the command line work on the same node: anything below also
+works while the app runs.
+
 ## Use the command line
 
 The same things from the terminal, with the node started:
@@ -91,6 +112,7 @@ filenest search "space shuttle"           # best matches first
 filenest search "space shuttle" --limit 5 --threshold 0.3
 filenest get <CID> --out shuttle.pdf      # CID as printed by add and search
 filenest status                           # peers, index, IPFS and embedding service
+filenest info                             # home folder, network, is the node running, logs
 filenest help                             # every command; filenest help <command> for one
 ```
 
@@ -164,8 +186,13 @@ real, but some matches may be absent. Search again in a moment; the
 network recovers as other nodes take over.
 
 **Anything else.** `filenest status` and the Network page show what is
-wrong. The logs are in the `logs` folder of the home directory:
-`filenest.log` for FileNest and `ipfs.log` for IPFS.
+wrong. The logs are in the `logs` folder of the home directory
+(`filenest info` prints where): `filenest.log` for FileNest, `ipfs.log`
+for IPFS, and `trace.jsonl`, a record of everything the node did, one
+line per step. When a command fails because of the node, it names an
+*operation* (`operation 3fa2…`): that ID finds the request's steps in
+`trace.jsonl`. Operators can turn the logs of several nodes into one
+report with `fnlogs` (docs/TRACING.md).
 
 ## Privacy
 

@@ -1,0 +1,59 @@
+{
+  "name": "filenest-desktop",
+  "productName": "FileNest",
+  "version": "0.1.0",
+  "description": "FileNest desktop app: runs this machine's FileNest node in the background and shows its web UI",
+  "author": "FileNest contributors",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "icons": "electron scripts/icons.js",
+    "build:node": "go build -C ../node -o ../bin/ ./cmd/filenest",
+    "dist": "npm run build:node && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.16.1"
+  },
+  "build": {
+    "appId": "org.filenest.desktop",
+    "productName": "FileNest",
+    "files": [
+      "src/**",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../bin/",
+        "to": "bin/",
+        "filter": [
+          "filenest",
+          "filenest.exe"
+        ]
+      }
+    ],
+    "icon": "assets/icon.png",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Utility"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.productivity"
+    }
+  }
+}

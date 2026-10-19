@@ -16,6 +16,7 @@ This branch (`filenest-v2`) is a from-scratch implementation of the paper
 | `proto/` | API contracts (protobuf): overlay wire protocol, node API, embedder API, genesis |
 | `node/` | `filenestd`, the Go peer: libp2p network layer, overlay engine, local gRPC API |
 | `python/` | embedding service, client SDK and `filenest` CLI |
+| `desktop/` | the desktop app (Electron): runs the node in the background, shows its web UI |
 | `deploy/` | deployment of the embedding service |
 | `scripts/` | code generation and local tooling |
 
