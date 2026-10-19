@@ -91,3 +91,127 @@ a slower period; S0 has no faults and still moved). Campaign v3 is the "final" o
 * INDEX retries after a late acknowledgment may absorb an embedding twice
   (counts drift; the covering invariant holds).
 * Calibration needs a validation set large enough per query kind.
+
+## Default search threshold
+
+A separate experiment from the fault-injection campaigns above: what
+similarity threshold should a network on `Qwen/Qwen3-Embedding-0.6B` use
+for searches that set none (`filenest network create --default-threshold`,
+0.4 so far)? Script: `scripts/threshold_sweep.py` (run 2026-10-19, about
+75 s per corpus against the GPU embedder).
+
+**Method.** Every post of `data/docs` (1,000 posts, 20 newsgroups) is
+embedded on the document side, one per request, as the node does when it
+indexes a file. 192 queries are embedded on the query side:
+
+* 120 written for the sweep: 2 per topic in each of three styles (short
+  keywords, a descriptive sentence, a question).
+* The harness's 60 topical queries (`harness/queries/topics.tsv`).
+* 12 off-topic queries (cooking, gardening, fashion, pets, yoga) that no
+  post answers.
+
+Search is exact, so the answer at threshold θ is every post with
+sim ≥ θ, best first. It is scored against the topic labels.
+*Family precision* also counts a hit in a neighbouring newsgroup as relevant:
+the five `comp.*` groups, the three religion groups, the three politics
+groups, the two sports, autos and motorcycles. `data/corpus-c0` (1,500
+other posts) is the validation set. Batching does not matter: with 32 inputs
+per request instead of 1, every similarity, recall and precision figure
+moved by at most 0.01.
+
+**Similarities are low.** A relevant post's median similarity to its query
+is 0.30 (keywords, harness queries) to 0.35 (descriptions). A quarter of
+relevant posts score below 0.23–0.28. Posts of other topics have a median of
+0.11–0.14, and 1% of them score above 0.35–0.39. At 0.40 a search misses
+three quarters of the relevant posts.
+
+`data/docs`, all 192 queries. *First 10 / 20*: relevant results and results
+shown on the first page (`filenest search` shows 10, the web UI 20):
+
+| θ | recall | precision | family precision | F1 | first 10 | first 20 | hits per off-topic query |
+|---|---|---|---|---|---|---|---|
+| ranking only | 1.00 | 0.05 | 0.14 | 0.10 | 7.7 / 10.0 | 14.3 / 20.0 | 1000 |
+| 0.25 | 0.73 | 0.44 | 0.71 | 0.50 | 7.7 / 10.0 | 14.1 / 19.7 | 3.3 |
+| 0.275 | 0.65 | 0.51 | 0.77 | 0.51 | 7.7 / 9.9 | 14.0 / 19.5 | 1.8 |
+| **0.30** | **0.56** | **0.58** | **0.83** | **0.51** | **7.6 / 9.8** | **13.5 / 18.8** | **0.8** |
+| 0.325 | 0.47 | 0.64 | 0.87 | 0.48 | 7.5 / 9.6 | 12.9 / 17.9 | 0.2 |
+| 0.35 | 0.39 | 0.70 | 0.89 | 0.44 | 7.2 / 9.3 | 12.2 / 16.5 | 0.2 |
+| 0.40 (today) | 0.23 | 0.78 | 0.92 | 0.32 | 6.2 / 7.9 | 9.4 / 12.5 | 0.1 |
+| 0.45 | 0.12 | 0.80 | 0.92 | 0.19 | 4.5 / 5.7 | 5.9 / 7.7 | 0.0 |
+| 0.50 | 0.06 | 0.84 | 0.94 | 0.10 | 2.7 / 3.3 | 3.0 / 3.6 | 0.0 |
+
+Topical queries with no hit at all: none up to 0.35, 1% at 0.40, 12% at
+0.45, 27% at 0.50.
+
+By query style, recall / precision (`data/docs`) and the threshold with the
+highest F1 on each corpus:
+
+| style | best F1 at (docs / c0) | θ = 0.30 | θ = 0.40 |
+|---|---|---|---|
+| keywords | 0.270 / 0.255 | 0.51 / 0.64 | 0.19 / 0.78 |
+| description | 0.315 / 0.315 | 0.67 / 0.55 | 0.30 / 0.75 |
+| question | 0.305 / 0.290 | 0.58 / 0.54 | 0.26 / 0.75 |
+| harness queries | 0.270 / 0.275 | 0.49 / 0.59 | 0.20 / 0.80 |
+| all | **0.285 / 0.285** | 0.56 / 0.58 | 0.23 / 0.78 |
+
+The validation corpus agrees. On `data/corpus-c0` at 0.30: recall 0.55,
+precision 0.57, F1 0.50, first 10 holds 8.0 relevant of 10.0, and an
+off-topic query gets 1.7 hits. At 0.40: 0.22 / 0.76 / 0.31, 7.2 of 8.8,
+and 0.1 hits.
+
+* **The ranking does most of the work.** With no threshold, 7.7 of the
+  first 10 results are on topic. At 0.30 a page still holds 7.6; at 0.40 it
+  holds 6.2, and the page is not even full (7.9 shown). For the web UI's
+  page of 20, 0.30 shows 13.5 relevant posts and 0.40 shows 9.4, out of a
+  possible 14.3. The threshold decides where the list ends and what a query
+  with no good answer returns.
+* **F1 peaks at 0.285 on both corpora**: 0.255–0.315 by style.
+  Descriptive queries score higher similarities and tolerate a higher
+  threshold.
+* **Unanswerable queries.** The best match of an off-topic query has a
+  median similarity of 0.26–0.36. At 0.30, half of these queries return a
+  weak hit or two. The rate grows with the collection: 0.8 hits per query
+  on 1,000 posts, 1.7 on 1,500. At 0.325 it is 0.2 and 1.1. These hits rank
+  like any other. The strongest of them are partly on subject: in
+  `data/docs`, *How do I teach my dog to sit?* matches a `rec.motorcycles`
+  post about dogs chasing riders at 0.43.
+* **Strict precision is limited by the labels.** Neighbouring newsgroups
+  share vocabulary (family precision 0.83 at 0.30), and many posts are short
+  replies. Per-topic recall at 0.30 ranges from 0.17 for `sci.med` (generic
+  health queries against posts about specific conditions) to 0.93 for
+  `comp.windows.x`. The earlier 8-topic test on 64 posts (precision 97% at
+  0.30) had no such neighbours.
+
+**Recommendation.**
+
+* **Default 0.30 for networks on `Qwen/Qwen3-Embedding-0.6B`.** Compared
+  with 0.40, recall rises 2.4× (0.23 → 0.56) and F1 from 0.32 to 0.51 (the
+  best is 0.52), and the first page is nearly full (9.8 of 10 shown, up
+  from 7.9). In exchange, precision falls
+  0.78 → 0.58 (family precision 0.92 → 0.83), with the weakest matches last
+  in a ranked list. The conservative alternative is 0.325 (recall 0.47,
+  off-topic hits 0.2 per query per 1,000 posts) if noise on unanswerable
+  queries matters more than recall.
+* **`filenest network create` (proposed, not changed here).** The flag
+  defaults to 0.4 (`node/cmd/filenest/network.go`). Proposal: make 0.3 the
+  default, and have the help text name the model it was measured for and
+  point other models to this script. The `--default-threshold 0.4` example
+  in `docs/APP_PLAN.md` would become 0.3.
+* **Existing networks keep their bundle's value** (the lab network: 0.4).
+  Any single search can already ask for 0.3: `filenest search … --threshold
+  0.3`, **Advanced** in the web UI, or `threshold=0.3` in the HTTP API. To
+  change a node's default, set `network.defaultThreshold` in `config.json`
+  in its home directory and restart the node. Invites it writes later
+  (`filenest network invite`) carry the new value. Each query carries its
+  own threshold, so nodes with different defaults work together and the
+  change can roll out one node at a time. Today a node keeps its index only
+  in memory, so a restart loses that node's part of the index until it is
+  rebuilt.
+* **Measure the cost before switching the lab network.** A lower threshold
+  widens the match radius β = arccos θ from 66.4° (0.40) to 72.5° (0.30), so
+  the pruning test φ ≤ β + λψ admits more subtrees. At 0.40 a search
+  visits ≈ 12% of the tagging vectors (above). Count the `query.eval`
+  events per search (TRACING.md) at both thresholds with the harness.
+* **Other models need their own measurement.** The script reports the
+  served model's name; for another model, serve it and run the script
+  again.

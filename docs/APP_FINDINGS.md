@@ -40,7 +40,11 @@ with brute force over the same files.
    about 0.31; only 17 % reach 0.4 (precision 100 %). At 0.3: 56 % recall,
    97 % precision; ranking is good (95 % of the brute-force top 5 are
    relevant). The lab bundle also uses 0.4. *Calibrate the threshold on a
-   real corpus and lower the bundle's default.*
+   real corpus and lower the bundle's default.* Calibrated on all 1,000
+   posts and 192 queries in [EXPERIMENTS.md](EXPERIMENTS.md#default-search-threshold):
+   0.30 is recommended. Recall rises from 0.23 to 0.56 and precision falls
+   from 0.78 to 0.58 against strict 20-topic labels. Changing the bundle
+   and the `network create` default is still open.
 3. **Searches slow down while a node is down.** With L3 stopped, searches
    took 1–9 s instead of about 65 ms: each hop first tried the dead replica
    and waited the full 2 s acknowledgement timeout before failing over.
@@ -59,7 +63,9 @@ with brute force over the same files.
    kept only in the adding node's library, not in the index.
 6. **Embeddings depend on batching.** The same file embedded alone or in a
    batch differs by up to 0.02 in cosine similarity, so files right at the
-   threshold may appear or not.
+   threshold may appear or not. In aggregate the effect is small: embedding
+   1,000 posts 32 per request instead of singly moved recall and precision
+   by at most 0.01 ([EXPERIMENTS.md](EXPERIMENTS.md#default-search-threshold)).
 
 ## Reproduce
 
