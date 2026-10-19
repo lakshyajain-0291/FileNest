@@ -68,11 +68,14 @@ func (f fakePeer) Failed() <-chan error     { return nil }
 func (f fakePeer) Close() error             { f.ev.add("close peer"); return nil }
 
 type fakeService struct {
-	service.API // unused methods; the HTTP handler is not exercised here
+	service.API // unused methods
 	ev          *events
 }
 
 func (f fakeService) Close() error { f.ev.add("close service"); return nil }
+
+// Library answers the probe of `filenest info` and `filenest stop`.
+func (f fakeService) Library(context.Context) ([]service.LibraryEntry, error) { return nil, nil }
 
 func (f fakeService) Status(context.Context) (service.Status, error) {
 	return service.Status{ConnectedPeers: 1, Peers: []string{serverID}, Embedder: service.Healthy, IPFS: service.Healthy}, nil

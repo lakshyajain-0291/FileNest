@@ -132,7 +132,33 @@ test("start refuses before joining a network", async () => {
   await assert.rejects(sup.start(), /not joined/);
 });
 
-test("stop ends the node's process and waits until it no longer answers", async () => {
+test("stop asks the node to shut down with filenest stop", async () => {
+  const home = tempHome();
+  const state = { info: home.info({ running: true, pid: 4321 }) };
+  const cli = fakeCli(state, {
+    stop: () => {
+      state.info = home.info();
+      return { stdout: "Stopping FileNest...\nStopped.\n" };
+    },
+  });
+  const sup = new Supervisor({ binary: "filenest", execFile: cli.execFile, ...fast });
+  sup.startedPid = 4321;
+  const info = await sup.stop();
+  assert.equal(info.running, false);
+  assert.equal(sup.startedPid, 0);
+  assert.deepEqual(cli.calls.map((args) => args[0]), ["info", "stop", "info"]);
+});
+
+test("stop does nothing when the node is not running", async () => {
+  const state = { info: tempHome().info() };
+  const cli = fakeCli(state);
+  const sup = new Supervisor({ binary: "filenest", execFile: cli.execFile, ...fast });
+  assert.equal((await sup.stop()).running, false);
+  assert.deepEqual(cli.calls, [["info", "--json"]]);
+});
+
+// An older filenest has no stop command; a node that hangs makes it fail.
+test("stop ends the node's process when filenest stop fails, and waits until it no longer answers", async () => {
   const home = tempHome();
   const proc = childProcess.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   const exited = new Promise((resolve) => proc.on("exit", resolve));
@@ -144,12 +170,21 @@ test("stop ends the node's process and waits until it no longer answers", async 
   Object.defineProperty(state, "info", {
     get: () => home.info({ running: alive, pid: alive ? proc.pid : 0 }),
   });
-  const sup = new Supervisor({ binary: "filenest", execFile: fakeCli(state).execFile, ...fast });
+  const cli = fakeCli(state, { stop: () => ({ code: 2, stderr: 'filenest: unknown command "stop"\n' }) });
+  const sup = new Supervisor({ binary: "filenest", execFile: cli.execFile, ...fast });
   sup.startedPid = proc.pid;
   const info = await sup.stop();
   assert.equal(info.running, false);
   assert.equal(sup.startedPid, 0);
+  assert.ok(cli.calls.some((args) => args[0] === "stop"));
   await exited;
+});
+
+test("stop reports why when filenest stop fails and the process is unknown", async () => {
+  const state = { info: tempHome().info({ running: true, pid: 0 }) };
+  const cli = fakeCli(state, { stop: () => ({ code: 1, stderr: "filenest: the node did not stop within 1m0s\n" }) });
+  const sup = new Supervisor({ binary: "filenest", execFile: cli.execFile, ...fast });
+  await assert.rejects(sup.stop(), /could not be stopped \(the node did not stop within 1m0s\) and its process is unknown/);
 });
 
 test("add passes the paths after -- and resolves with the summary", async () => {

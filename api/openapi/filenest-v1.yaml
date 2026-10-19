@@ -14,7 +14,8 @@ info:
 
     Errors use the Error schema with an HTTP status: 400 invalid input,
     401 missing or invalid token, 403 a write (POST) sent cross-site by
-    another web page, 404 unknown CID or API path, 405 wrong method (with
+    another web page, or a request only the node's own machine may make,
+    404 unknown CID or API path, 405 wrong method (with
     an Allow header), 413 file too large,
     415 unsupported file type, 502/503 a dependency (IPFS, embedding service,
     network) failed or is unavailable.
@@ -139,6 +140,25 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
+  /api/v1/node/stop:
+    post:
+      operationId: stopNode
+      summary: Stop the node (from its own machine only)
+      description: |
+        Shuts the node down as Ctrl+C in its terminal does: it stops serving
+        this API, then stops the service, the peer-to-peer node and IPFS,
+        and records node.stop in its event log. The answer comes before the
+        shutdown; the API stops answering once it has begun. `filenest stop`
+        calls this and waits until the node is gone.
+
+        Only clients on the node's own machine (loopback) may stop it. A
+        client on another machine gets 401 without a valid token and 403
+        with one: tokens let people use a node, not turn it off.
+      security:
+        - {}
+      responses:
+        "202":
+          description: The node is shutting down.
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }

@@ -1,9 +1,9 @@
 // Supervisor of the local FileNest node, through the `filenest` command
 // line only (docs/APP_PLAN.md, U5): `info --json` says where things are and
 // whether the node runs, `join` sets up a network, `start` runs the node in
-// the background and `add` indexes files and folders. Nothing here knows
-// the node's internals, and nothing imports Electron, so it is tested with
-// plain Node.
+// the background, `stop` shuts it down and `add` indexes files and folders.
+// Nothing here knows the node's internals, and nothing imports Electron, so
+// it is tested with plain Node.
 
 "use strict";
 
@@ -151,28 +151,36 @@ class Supervisor {
   }
 
   // stop stops the running node, whoever started it, and resolves once its
-  // HTTP API no longer answers. On Windows the process is terminated
-  // outright; the node's IPFS stops with it (internal/kubo).
+  // HTTP API no longer answers. `filenest stop` shuts it down as Ctrl+C
+  // does and returns once it is gone. Only if that fails is the process
+  // terminated, which on Windows ends it outright: no node.stop in its
+  // event log, and its IPFS is killed with it (internal/kubo).
   async stop() {
     let info = await this.info();
     if (!info.running) return info;
     const pid = info.pid;
-    if (!pid) throw new Error("the running node's process is unknown; stop it where it was started");
     try {
-      process.kill(pid, "SIGTERM");
+      await this.run(["stop"]);
     } catch (err) {
-      if (err.code !== "ESRCH") throw err;
+      if (!pid) throw new Error(`the node could not be stopped (${err.message}) and its process is unknown`);
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch (killErr) {
+        if (killErr.code !== "ESRCH") throw killErr;
+      }
     }
     const deadline = Date.now() + this.stopTimeoutMs;
-    while (Date.now() < deadline) {
-      await sleep(this.pollMs);
+    for (;;) {
       info = await this.info();
       if (!info.running) {
         if (pid === this.startedPid) this.startedPid = 0;
         return info;
       }
+      if (Date.now() >= deadline) {
+        throw new Error(`the node (process ${pid}) did not stop within ${this.stopTimeoutMs / 1000} s`);
+      }
+      await sleep(this.pollMs);
     }
-    throw new Error(`the node (process ${pid}) did not stop within ${this.stopTimeoutMs / 1000} s`);
   }
 
   // startedHere reports whether the running node is the one this

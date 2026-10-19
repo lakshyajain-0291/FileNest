@@ -196,8 +196,9 @@ node with:
 C:\FileNest\filenest.exe --home C:\FileNest\home status
 ```
 
-Stop it with `Stop-ScheduledTask -TaskName FileNest` (IPFS stops with it);
-remove it with `Unregister-ScheduledTask -TaskName FileNest`.
+Stop it with `C:\FileNest\filenest.exe --home C:\FileNest\home stop`, which
+shuts it down as Ctrl+C does; `Stop-ScheduledTask -TaskName FileNest` ends the
+process outright instead. Remove it with `Unregister-ScheduledTask -TaskName FileNest`.
 
 ## Inviting users
 

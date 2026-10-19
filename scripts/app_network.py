@@ -120,13 +120,21 @@ def launch(home: Path, i: int, extra: list[str]) -> None:
 
 
 def stop(home: Path) -> None:
+    """Stop a node with ``filenest stop``, which shuts it down as Ctrl+C does;
+    terminate its process only if that fails (on Windows that ends it
+    outright, without a node.stop event)."""
     i = info(home)
     if not i["running"]:
         return
-    try:
-        os.kill(i["pid"], signal.SIGTERM)
-    except (ProcessLookupError, OSError):
-        pass
+    p = run(home, "stop", check=False)
+    if p.returncode != 0 and i["pid"]:
+        print(
+            f"  {home.name}: filenest stop failed ({p.stderr.strip()}); terminating it"
+        )
+        try:
+            os.kill(i["pid"], signal.SIGTERM)
+        except (ProcessLookupError, OSError):
+            pass
     deadline = time.time() + 30
     while time.time() < deadline and info(home)["running"]:
         time.sleep(0.5)
