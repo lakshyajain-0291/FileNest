@@ -7,7 +7,9 @@
 # Placeholders:
 #   CHANGE-ME                this server's IP address on the network the other
 #                            nodes use, e.g. 192.0.2.10 (FILENEST_PUBLIC_IP).
-#   /usr/local/bin/filenest  where the filenest executable is installed.
+#   /usr/local/bin/filenest  the filenest executable, or a link to it; the
+#                            ipfs shipped with it must sit next to the
+#                            target (README.md installs both in /opt/filenest).
 # The node's home (network bundle, identity, IPFS, index, logs) is
 # /var/lib/filenest, owned by the dedicated user filenest.
 

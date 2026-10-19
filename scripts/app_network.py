@@ -10,7 +10,7 @@ node keeps its event log in ``<home>/logs/trace.jsonl`` (docs/TRACING.md).
 Usage (from the repository root; needs Go, and the embedding service named
 by --embedder):
 
-    python scripts/app_network.py up [--laptops 3] [--ipfs-bin PATH]
+    python scripts/app_network.py up [--laptops 3]
     python scripts/app_network.py exercise        # add, deduplicate, search, open, churn
     python scripts/app_network.py report          # fnlogs over every node -> report.md
     python scripts/app_network.py down
@@ -27,6 +27,7 @@ Everything lives under --dir (default var/appnet).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import os
@@ -60,7 +61,7 @@ TOPICS = {
     "rec.motorcycles": "riding motorcycles, bikes and helmets",
 }
 DOCS_PER_TOPIC = 8
-START_TIMEOUT = 180  # seconds; the first start of a node may download IPFS
+START_TIMEOUT = 180  # seconds
 
 
 def names(laptops: int) -> list[str]:
@@ -88,9 +89,7 @@ def info(home: Path) -> dict[str, Any]:
 
 
 def port_flags(i: int) -> list[str]:
-    return [
-        arg for name, base in PORTS.items() for arg in (f"--{name}-port", str(base + i))
-    ]
+    return [arg for name, base in PORTS.items() for arg in (f"--{name}-port", str(base + i))]
 
 
 def launch(home: Path, i: int, extra: list[str]) -> None:
@@ -99,10 +98,7 @@ def launch(home: Path, i: int, extra: list[str]) -> None:
     (home / "logs").mkdir(parents=True, exist_ok=True)
     out = (home / "logs" / "console.log").open("a")
     flags: dict[str, Any] = (
-        {
-            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP
-            | subprocess.CREATE_NO_WINDOW
-        }
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
         if os.name == "nt"
         else {"start_new_session": True}
     )
@@ -128,13 +124,9 @@ def stop(home: Path) -> None:
         return
     p = run(home, "stop", check=False)
     if p.returncode != 0 and i["pid"]:
-        print(
-            f"  {home.name}: filenest stop failed ({p.stderr.strip()}); terminating it"
-        )
-        try:
+        print(f"  {home.name}: filenest stop failed ({p.stderr.strip()}); terminating it")
+        with contextlib.suppress(ProcessLookupError, OSError):
             os.kill(i["pid"], signal.SIGTERM)
-        except (ProcessLookupError, OSError):
-            pass
     deadline = time.time() + 30
     while time.time() < deadline and info(home)["running"]:
         time.sleep(0.5)
@@ -145,19 +137,23 @@ def cmd_up(args: argparse.Namespace) -> None:
     root: Path = args.dir
     root.mkdir(parents=True, exist_ok=True)
     print("building filenest")
-    subprocess.run(
-        ["go", "build", "-o", str(BIN), "./cmd/filenest"], cwd=REPO / "node", check=True
-    )
+    subprocess.run(["go", "build", "-o", str(BIN), "./cmd/filenest"], cwd=REPO / "node", check=True)
+    # The nodes run the ipfs next to filenest, as in a release.
+    if not (BIN.parent / f"ipfs{EXE}").exists():
+        subprocess.run(
+            ["go", "run", "./cmd/fetch-kubo", "-out", str(BIN.parent)],
+            cwd=REPO / "node",
+            check=True,
+        )
     homes = [root / n for n in names(args.laptops)]
-    for home in homes:
-        if args.ipfs_bin and not (home / "bin" / f"ipfs{EXE}").exists():
-            (home / "bin").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(args.ipfs_bin, home / "bin" / f"ipfs{EXE}")
 
     server, bundle, invite = homes[0], root / "appnet.fnet", root / "invite.fnet"
     if not bundle.exists():
-        run(server, "network", "create", "--genesis", str(args.genesis), "--embedder", args.embedder,
-            "--name", "appnet", "--default-threshold", str(args.threshold), "--out", str(bundle))  # fmt: skip
+        run(
+            server, "network", "create", "--genesis", str(args.genesis),
+            "--embedder", args.embedder, "--name", "appnet",
+            "--default-threshold", str(args.threshold), "--out", str(bundle),
+        )  # fmt: skip
     if not info(server)["joined"]:
         run(server, "join", str(bundle))
     print("starting the server node")
@@ -189,13 +185,9 @@ def cmd_down(args: argparse.Namespace) -> None:
 # -- exercise ------------------------------------------------------------------
 
 
-def api(
-    url: str, token: str = "", timeout: float = 60
-) -> tuple[int, Any, dict[str, str]]:
+def api(url: str, token: str = "", timeout: float = 60) -> tuple[int, Any, dict[str, str]]:
     """GET url; returns status, decoded JSON (or bytes length) and headers."""
-    req = urllib.request.Request(
-        url, headers={"Authorization": f"Bearer {token}"} if token else {}
-    )
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read()
@@ -229,8 +221,13 @@ def search_all(
         for topic, query in TOPICS.items():
             q = urllib.parse.urlencode({"q": query, "limit": "50"})
             status, body, headers = api(f"{base}/api/v1/search?{q}")
-            row: dict[str, Any] = {"phase": label, "node": home.name, "topic": topic, "status": status,
-                                   "op": headers.get("X-FileNest-Op", "")}  # fmt: skip
+            row: dict[str, Any] = {
+                "phase": label,
+                "node": home.name,
+                "topic": topic,
+                "status": status,
+                "op": headers.get("X-FileNest-Op", ""),
+            }
             if status == 200:
                 hits = [h["cid"] for h in body["hits"]]
                 relevant = cids_by_topic.get(topic, set())
@@ -249,9 +246,7 @@ def search_all(
 
 def print_searches(rows: list[dict[str, Any]]) -> None:
     ok = [r for r in rows if r["status"] == 200]
-    print(
-        f"  {len(ok)}/{len(rows)} searches answered, {sum(r['complete'] for r in ok)} complete"
-    )
+    print(f"  {len(ok)}/{len(rows)} searches answered, {sum(r['complete'] for r in ok)} complete")
     if ok:
         found, hits = sum(r["found"] for r in ok), sum(r["hits"] for r in ok)
         recall = found / max(1, sum(r["relevant"] for r in ok))
@@ -261,9 +256,7 @@ def print_searches(rows: list[dict[str, Any]]) -> None:
         )
     for r in rows:
         if r["status"] != 200:
-            print(
-                f"  {r['node']} {r['topic']}: HTTP {r['status']} {r.get('error')} (op {r['op']})"
-            )
+            print(f"  {r['node']} {r['topic']}: HTTP {r['status']} {r.get('error')} (op {r['op']})")
 
 
 def cmd_exercise(args: argparse.Namespace) -> None:
@@ -291,12 +284,8 @@ def cmd_exercise(args: argparse.Namespace) -> None:
     # Duplicates: the first laptop also adds three of the server's files;
     # and one file no extractor reads.
     for name in sorted(os.listdir(files_root / homes[0].name))[:3]:
-        shutil.copy2(
-            files_root / homes[0].name / name, files_root / homes[1].name / name
-        )
-    (files_root / homes[1].name / "photo.jpg").write_bytes(
-        b"\xff\xd8\xff\xe0 not really a photo"
-    )
+        shutil.copy2(files_root / homes[0].name / name, files_root / homes[1].name / name)
+    (files_root / homes[1].name / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0 not really a photo")
     adds: dict[str, dict[str, Any]] = {}
     for home in homes:
         t0 = time.time()
@@ -329,14 +318,23 @@ def cmd_exercise(args: argparse.Namespace) -> None:
     print("opening files added on other nodes")
     opens = []
     cids = sorted(origin_of)
-    for i, home in enumerate(homes):
+    for home in homes:
         others = [c for c in cids if origin_of[c] != home.name]
         for cid in rng.sample(others, min(2, len(others))):
             base = info(home)["uiURL"]
             ps, _, ph = api(f"{base}/api/v1/files/{cid}/preview")
             cs, size, ch = api(f"{base}/api/v1/files/{cid}/content", timeout=60)
-            opens.append({"node": home.name, "cid": cid, "from": origin_of[cid], "preview": ps, "content": cs,
-                          "bytes": size if cs == 200 else 0, "ops": [ph.get("X-FileNest-Op"), ch.get("X-FileNest-Op")]})  # fmt: skip
+            opens.append(
+                {
+                    "node": home.name,
+                    "cid": cid,
+                    "from": origin_of[cid],
+                    "preview": ps,
+                    "content": cs,
+                    "bytes": size if cs == 200 else 0,
+                    "ops": [ph.get("X-FileNest-Op"), ch.get("X-FileNest-Op")],
+                }
+            )
             print(f"  {home.name} <- {origin_of[cid]}: preview {ps}, content {cs}")
     record["opens"] = opens
 
@@ -344,12 +342,8 @@ def cmd_exercise(args: argparse.Namespace) -> None:
     ip, server = lan_ip(), homes[0]
     lan_url = info(server)["uiURL"].replace("127.0.0.1", ip)
     s_no, _, _ = api(f"{lan_url}/api/v1/status")
-    created = run(
-        server, "token", "create", "--name", f"exercise-{int(time.time())}"
-    ).stdout
-    token = created.split("\n\n")[
-        1
-    ].strip()  # the token is shown alone, between blank lines
+    created = run(server, "token", "create", "--name", f"exercise-{int(time.time())}").stdout
+    token = created.split("\n\n")[1].strip()  # the token is shown alone, between blank lines
     s_tok, _, _ = api(f"{lan_url}/api/v1/status", token=token)
     print(f"  {lan_url}: without a token HTTP {s_no}, with one HTTP {s_tok}")
     record["thin_client"] = {"url": lan_url, "without_token": s_no, "with_token": s_tok}
@@ -389,27 +383,18 @@ def cmd_report(args: argparse.Namespace) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument(
-        "--dir", type=Path, default=REPO / "var" / "appnet", help="where the nodes live"
-    )
+    p.add_argument("--dir", type=Path, default=REPO / "var" / "appnet", help="where the nodes live")
     sub = p.add_subparsers(dest="cmd", required=True)
     up = sub.add_parser("up", help="build filenest and start the nodes")
     up.add_argument("--laptops", type=int, default=3)
     up.add_argument("--genesis", type=Path, default=REPO / "data" / "genesis.json")
     up.add_argument("--embedder", default="192.0.2.10:50051")
     up.add_argument("--threshold", type=float, default=0.4)
-    up.add_argument(
-        "--ipfs-bin",
-        type=Path,
-        help="an ipfs executable to copy into each home (skips downloads)",
-    )
     sub.add_parser("exercise", help="add, search, open and churn across the nodes")
     sub.add_parser("report", help="analyse every node's logs into report.md")
     sub.add_parser("down", help="stop the nodes")
     args = p.parse_args()
-    {"up": cmd_up, "exercise": cmd_exercise, "report": cmd_report, "down": cmd_down}[
-        args.cmd
-    ](args)
+    {"up": cmd_up, "exercise": cmd_exercise, "report": cmd_report, "down": cmd_down}[args.cmd](args)
 
 
 if __name__ == "__main__":

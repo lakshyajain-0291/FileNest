@@ -7,8 +7,11 @@
 #
 # for windows/amd64, linux/amd64, linux/arm64, darwin/amd64 and darwin/arm64.
 # Each archive holds one directory with the executable, LICENSE and
-# USER_GUIDE.md. Binaries are static (CGO_ENABLED=0), free of local paths
-# (-trimpath) and stamped with the version.
+# USER_GUIDE.md. The filenest archives also hold the ipfs executable of
+# Kubo (fetched and checksum-verified by node/cmd/fetch-kubo) and its
+# licenses in third_party/kubo, so that people install nothing else: filenest
+# runs the ipfs next to it. The Linux ones add the systemd unit for servers. Binaries are static (CGO_ENABLED=0), free of
+# local paths (-trimpath) and stamped with the version.
 #
 # Environment:
 #   VERSION  release name; default: git describe --tags --always --dirty
@@ -16,7 +19,8 @@
 #            TARGET=./cmd/filenestd builds the bare daemon instead, e.g. to
 #            check the packaging; the executable is named after the package.
 #
-# Requires Go, tar, sha256sum (or shasum), and zip (or Python 3).
+# Requires Go, tar, sha256sum (or shasum), zip (or Python 3), and access to
+# GitHub (Kubo's releases).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -48,20 +52,29 @@ zipdir() {
   fi
 }
 
-# targz PKG EXE ARCHIVE: tar and gzip dist/stage/PKG, with PKG/EXE executable.
-# GNU tar is told the modes, since on Windows the file system has no
-# executable bit for it to read; elsewhere (and with BSD tar on macOS) the
-# files' own modes are right.
+# targz PKG ARCHIVE EXE...: tar and gzip dist/stage/PKG, with the EXEs (paths
+# in PKG) and the directories executable and every other file not. GNU tar is
+# told the modes, since on Windows the file system has no executable bit for
+# it to read; elsewhere (and with BSD tar on macOS) the files' own modes are
+# right.
 targz() {
-  chmod 0755 "dist/stage/$1/$2"
+  local pkg=$1 archive=$2 f
+  shift 2
+  local executable=() plain=()
+  for f in "$@"; do chmod 0755 "dist/stage/$pkg/$f"; done
+  while IFS= read -r f; do executable+=("$f"); done < <(cd dist/stage && find "$pkg" -type d | sort)
+  for f in "$@"; do executable+=("$pkg/$f"); done
+  while IFS= read -r f; do
+    [[ " ${executable[*]} " == *" $f "* ]] || plain+=("$f")
+  done < <(cd dist/stage && find "$pkg" -type f | sort)
   if tar --version 2>/dev/null | grep -q 'GNU tar'; then
     local gnu=(-C dist/stage --owner=0 --group=0 --numeric-owner)
-    tar "${gnu[@]}" --no-recursion --mode=0755 -cf "$3.tar" "$1" "$1/$2"
-    tar "${gnu[@]}" --mode=0644 -rf "$3.tar" "$1/LICENSE" "$1/USER_GUIDE.md"
-    gzip -9n < "$3.tar" > "$3"
-    rm "$3.tar"
+    tar "${gnu[@]}" --no-recursion --mode=0755 -cf "$archive.tar" "${executable[@]}"
+    tar "${gnu[@]}" --no-recursion --mode=0644 -rf "$archive.tar" "${plain[@]}"
+    gzip -9n < "$archive.tar" > "$archive"
+    rm "$archive.tar"
   else
-    tar -C dist/stage -czf "$3" "$1"
+    tar -C dist/stage -czf "$archive" "$pkg"
   fi
 }
 
@@ -81,13 +94,23 @@ for platform in "${platforms[@]}"; do
     -ldflags "-s -w -X main.version=$VERSION" \
     -o "$root/dist/stage/$pkg/$exe" "$TARGET")
   cp LICENSE docs/USER_GUIDE.md "dist/stage/$pkg/"
+  exes=("$exe")
+  if [[ $name == filenest ]]; then
+    (cd node && go run ./cmd/fetch-kubo -os "$goos" -arch "$goarch" -out "$root/dist/stage/$pkg")
+    mkdir -p "dist/stage/$pkg/third_party/kubo"
+    cp third_party/kubo/LICENSE* "dist/stage/$pkg/third_party/kubo/"
+    ipfs=ipfs
+    [[ $goos == windows ]] && ipfs=ipfs.exe
+    exes+=("$ipfs")
+    [[ $goos == linux ]] && cp deploy/node/filenest.service "dist/stage/$pkg/"
+  fi
 
   if [[ $goos == windows ]]; then
     archive=$pkg.zip
     (cd dist/stage && zipdir "../$archive" "$pkg")
   else
     archive=$pkg.tar.gz
-    targz "$pkg" "$exe" "dist/$archive"
+    targz "$pkg" "dist/$archive" "${exes[@]}"
   fi
   archives+=("$archive")
 done

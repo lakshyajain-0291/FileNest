@@ -32,8 +32,8 @@ const (
 	maxArchiveSize = 512 << 20
 )
 
-// binaryName is the file name of the ipfs executable on goos.
-func binaryName(goos string) string {
+// BinaryName is the file name of the ipfs executable on goos.
+func BinaryName(goos string) string {
 	if goos == "windows" {
 		return "ipfs.exe"
 	}
@@ -59,6 +59,14 @@ func newHTTPClient() *http.Client {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}}
+}
+
+// Install downloads the ipfs executable of Kubo Version for goos/goarch to
+// dest, checking the release archive against its published checksum. dest
+// appears only once complete and verified. Start uses it on the first
+// start; release builds use it to ship ipfs next to filenest.
+func Install(ctx context.Context, dest, goos, goarch string) error {
+	return installer{client: newHTTPClient(), baseURL: releaseURL, goos: goos, goarch: goarch}.install(ctx, dest)
 }
 
 // installer downloads, verifies and unpacks a Kubo release.
@@ -105,7 +113,7 @@ func (in installer) install(ctx context.Context, dest string) error {
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return extract(archive, name, "kubo/"+binaryName(in.goos), dest)
+	return extract(archive, name, "kubo/"+BinaryName(in.goos), dest)
 }
 
 // fetchChecksum downloads a .sha512 file ("<hex digest>  <file name>") and

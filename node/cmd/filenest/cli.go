@@ -28,6 +28,9 @@ type env struct {
 	openBrowser    func(url string) error
 	deps           dependencies // constructors used by `start`
 	version        string
+	// executable is this program's path (os.Executable); `start` runs the
+	// ipfs shipped next to it. nil: none is shipped.
+	executable func() (string, error)
 }
 
 // cli is one invocation: the environment and the global flags.
@@ -72,7 +75,7 @@ var commands = []command{
 		(*cli).join},
 	{"start", "[--headless] [--no-browser] [--public IP] [--relay-service] [--serve-lan] [port flags]",
 		"Run the node and open the web UI",
-		"Starts IPFS (downloaded on the first start), the peer-to-peer node and the web UI, and\n" +
+		"Starts IPFS (the one shipped with FileNest), the peer-to-peer node and the web UI, and\n" +
 			"runs until Ctrl+C or `filenest stop`. Settings given here are remembered for the next\n" +
 			"start; turn one off with e.g. --serve-lan=false or --public=\"\".",
 		(*cli).start},

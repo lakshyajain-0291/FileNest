@@ -32,7 +32,7 @@ func testBinary(t *testing.T) string {
 	}
 	path := os.Getenv("FILENEST_TEST_IPFS")
 	if path == "" {
-		path = filepath.Join("..", "..", "..", "var", "kubo", "kubo", binaryName(runtime.GOOS))
+		path = filepath.Join("..", "..", "..", "var", "kubo", "kubo", BinaryName(runtime.GOOS))
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Skipf("no Kubo executable to test with (%v); set FILENEST_TEST_IPFS", err)

@@ -2,9 +2,11 @@
 // content-addressed storage layer of the paper (Section 4.1), managed so that
 // users install nothing besides filenest.
 //
-// The first Start downloads the official Kubo release for the running
-// platform from GitHub, verifies its published SHA-512 checksum and keeps it
-// in Config.Home/bin. The repository lives in Config.Home/ipfs and is
+// Start runs Config.Binary when set (FileNest's release archives and
+// desktop app ship ipfs next to filenest). Otherwise the first Start
+// downloads the official Kubo release for the running platform from
+// GitHub, verifies its published SHA-512 checksum and keeps it in
+// Config.Home/bin. The repository lives in Config.Home/ipfs and is
 // configured for a private network: the network bundle's swarm key, only the
 // given bootstrap peers, no public bootstrap, mDNS, delegated routing,
 // AutoConf, QUIC or relays, and the RPC API on loopback only, so content is
@@ -186,15 +188,14 @@ func ensureBinary(ctx context.Context, cfg Config, log *slog.Logger) (string, er
 		}
 		return cfg.Binary, nil
 	}
-	path := filepath.Join(cfg.Home, "bin", binaryName(runtime.GOOS))
+	path := filepath.Join(cfg.Home, "bin", BinaryName(runtime.GOOS))
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("kubo: %w", err)
 	}
 	log.Info("kubo: downloading IPFS (Kubo), once", "version", Version, "to", path)
-	in := installer{client: newHTTPClient(), baseURL: releaseURL, goos: runtime.GOOS, goarch: runtime.GOARCH}
-	if err := in.install(ctx, path); err != nil {
+	if err := Install(ctx, path, runtime.GOOS, runtime.GOARCH); err != nil {
 		return "", fmt.Errorf("kubo: no ipfs executable at %s, and downloading Kubo %s failed: %w "+
 			"(without internet access, place the ipfs executable of Kubo %s for %s/%s at that path)",
 			path, Version, err, Version, runtime.GOOS, runtime.GOARCH)

@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -479,5 +481,90 @@ func TestLANHosts(t *testing.T) {
 	}
 	if got := lanHosts("192.0.2.10", addrs); !slices.Equal(got, []string{"192.0.2.10"}) {
 		t.Errorf("lanHosts with a public IP = %q", got)
+	}
+}
+
+// shipped writes a fake filenest executable, and an ipfs next to it if
+// withIPFS, into a new directory and returns the executable's path.
+func shipped(t *testing.T, withIPFS bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "filenest.exe")
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if withIPFS {
+		if err := os.WriteFile(filepath.Join(dir, kubo.BinaryName(runtime.GOOS)), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return exe
+}
+
+func TestShippedIPFS(t *testing.T) {
+	c := &cli{env: &env{}}
+	if got := c.shippedIPFS(); got != "" {
+		t.Errorf("without an executable: %q", got)
+	}
+	exe := shipped(t, true)
+	c.executable = func() (string, error) { return exe, nil }
+	if want := filepath.Join(filepath.Dir(exe), kubo.BinaryName(runtime.GOOS)); c.shippedIPFS() != want {
+		t.Errorf("shippedIPFS = %q, want %q", c.shippedIPFS(), want)
+	}
+	bare := shipped(t, false)
+	c.executable = func() (string, error) { return bare, nil }
+	if got := c.shippedIPFS(); got != "" {
+		t.Errorf("with no ipfs next to filenest: %q", got)
+	}
+}
+
+// A link to filenest (e.g. /usr/local/bin/filenest) leads to the directory
+// it was installed in.
+func TestShippedIPFSFollowsLinks(t *testing.T) {
+	exe := shipped(t, true)
+	c := &cli{env: &env{}}
+	link := filepath.Join(t.TempDir(), "filenest")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Skipf("cannot create a symbolic link here: %v", err)
+	}
+	c.executable = func() (string, error) { return link, nil }
+	if want := filepath.Join(filepath.Dir(exe), kubo.BinaryName(runtime.GOOS)); c.shippedIPFS() != want {
+		t.Errorf("through a link: shippedIPFS = %q, want %q", c.shippedIPFS(), want)
+	}
+}
+
+func TestStartRunsShippedIPFS(t *testing.T) {
+	te := newTestEnv(t)
+	te.mustRun(t, "join", createNetwork(t, te))
+	exe := shipped(t, true)
+	te.executable = func() (string, error) { return exe, nil }
+	deps, _ := fakeDeps(&events{}, "")
+	binaries := make(chan string, 1)
+	startIPFS := deps.startIPFS
+	deps.startIPFS = func(ctx context.Context, cfg kubo.Config) (ipfsNode, error) {
+		binaries <- cfg.Binary
+		return startIPFS(ctx, cfg)
+	}
+	te.deps = deps
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int)
+	go func() {
+		done <- te.run(ctx, "start", "--no-browser", "--ui-port", freePort(t), "--p2p-port", freePort(t),
+			"--ipfs-port", freePort(t), "--ipfs-api-port", freePort(t), "--grpc-port", freePort(t))
+	}()
+	select {
+	case got := <-binaries:
+		if want := filepath.Join(filepath.Dir(exe), kubo.BinaryName(runtime.GOOS)); got != want {
+			t.Errorf("IPFS ran %q, want the shipped %q", got, want)
+		}
+	case code := <-done:
+		t.Fatalf("start ended with exit %d\nstderr:\n%s", code, te.err)
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("start: exit %d\nstderr:\n%s", code, te.err)
+	}
+	if strings.Contains(te.out.String(), "downloads IPFS") {
+		t.Errorf("output promises a download although IPFS is shipped:\n%s", te.out)
 	}
 }

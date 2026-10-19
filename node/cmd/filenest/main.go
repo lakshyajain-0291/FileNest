@@ -27,6 +27,7 @@ func main() {
 		openBrowser: openBrowser,
 		deps:        defaultDependencies(),
 		version:     version,
+		executable:  os.Executable,
 	})
 	stop()
 	os.Exit(code)

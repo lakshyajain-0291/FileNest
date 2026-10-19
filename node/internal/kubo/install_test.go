@@ -118,7 +118,7 @@ func TestInstall(t *testing.T) {
 			srv := releaseServer(t, name, archive, sha512Hex(archive))
 			in := installer{client: srv.Client(), baseURL: srv.URL, goos: tc.goos, goarch: "amd64"}
 			dir := t.TempDir()
-			dest := filepath.Join(dir, "bin", binaryName(tc.goos))
+			dest := filepath.Join(dir, "bin", BinaryName(tc.goos))
 
 			if err := in.install(context.Background(), dest); err != nil {
 				t.Fatalf("install: %v", err)
@@ -131,7 +131,7 @@ func TestInstall(t *testing.T) {
 				t.Errorf("installed %q, want %q", got, binary)
 			}
 			if names := dirEntries(t, filepath.Dir(dest)); len(names) != 1 {
-				t.Errorf("bin holds %v, want only %s", names, binaryName(tc.goos))
+				t.Errorf("bin holds %v, want only %s", names, BinaryName(tc.goos))
 			}
 		})
 	}
@@ -140,7 +140,7 @@ func TestInstall(t *testing.T) {
 func TestInstallRejectsChecksumMismatch(t *testing.T) {
 	for _, goos := range []string{"windows", "linux"} {
 		t.Run(goos, func(t *testing.T) {
-			entry := "kubo/" + binaryName(goos)
+			entry := "kubo/" + BinaryName(goos)
 			var archive []byte
 			if goos == "windows" {
 				archive = zipArchive(t, map[string]string{entry: "binary"})
@@ -152,7 +152,7 @@ func TestInstallRejectsChecksumMismatch(t *testing.T) {
 			in := installer{client: srv.Client(), baseURL: srv.URL, goos: goos, goarch: "arm64"}
 			dir := filepath.Join(t.TempDir(), "bin")
 
-			err := in.install(context.Background(), filepath.Join(dir, binaryName(goos)))
+			err := in.install(context.Background(), filepath.Join(dir, BinaryName(goos)))
 			if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 				t.Fatalf("install: %v, want a checksum mismatch", err)
 			}
@@ -212,7 +212,7 @@ func TestStartReportsUnreachableDownload(t *testing.T) {
 		SwarmListen: "/ip4/127.0.0.1/tcp/0",
 		APIPort:     5001,
 	})
-	want := filepath.Join(home, "bin", binaryName(runtime.GOOS))
+	want := filepath.Join(home, "bin", BinaryName(runtime.GOOS))
 	if err == nil || !strings.Contains(err.Error(), "place the ipfs executable") || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Start: %v, want an error telling to place the executable at %s", err, want)
 	}

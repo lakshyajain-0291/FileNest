@@ -32,10 +32,9 @@ end-user side is in [docs/USER_GUIDE.md](../../docs/USER_GUIDE.md).
   `192.0.2.10`. Below it is written `<IP>`.
 * The embedding service named in the bundle must be reachable from the
   server (by default TCP 50051 on the GPU server).
-* On the first start FileNest downloads IPFS (Kubo v0.43.1, about 40 MB)
-  from `github.com` and checks its published checksum. Without internet
-  access, put Kubo's `ipfs` executable (`ipfs.exe` on Windows) for the
-  server's platform at `<home>/bin/ipfs` yourself before the first start.
+* Nothing else: the archive holds IPFS too (Kubo's `ipfs` next to
+  `filenest`), which FileNest configures and runs as the network's private
+  IPFS. Keep the two files together.
 
 Ports, all TCP:
 
@@ -52,10 +51,16 @@ Ports, all TCP:
 
 ```sh
 tar -xzf filenest_<version>_linux_amd64.tar.gz
-sudo install -m 0755 filenest_<version>_linux_amd64/filenest /usr/local/bin/filenest
+sudo mkdir -p /opt/filenest
+sudo cp -r filenest_<version>_linux_amd64/. /opt/filenest/
+sudo ln -sf /opt/filenest/filenest /usr/local/bin/filenest
 sudo useradd --system --create-home --home-dir /var/lib/filenest \
     --shell /usr/sbin/nologin filenest
 ```
+
+`filenest` finds the `ipfs` next to it through the link. To upgrade, stop
+the service, copy the new archive's files over `/opt/filenest` and start
+it again.
 
 ### 2. Join the network
 
@@ -70,7 +75,7 @@ sudo -u filenest filenest --home /var/lib/filenest join /var/lib/filenest/lab.fn
 ### 3. Install and start the service
 
 ```sh
-sudo cp filenest.service /etc/systemd/system/filenest.service
+sudo cp /opt/filenest/filenest.service /etc/systemd/system/filenest.service
 sudo systemctl edit filenest
 ```
 
@@ -82,8 +87,8 @@ In the editor, set the server's address (this overrides the unit's
 Environment=FILENEST_PUBLIC_IP=<IP>
 ```
 
-If you installed the executable elsewhere than `/usr/local/bin`, also
-override `ExecStart=` there (an empty `ExecStart=` line first, then the new
+If `filenest` is not at `/usr/local/bin/filenest`, also override
+`ExecStart=` there (an empty `ExecStart=` line first, then the new
 one). Then:
 
 ```sh
@@ -122,7 +127,8 @@ sudo -u filenest filenest --home /var/lib/filenest status
 embedding service are healthy. IPFS's own log is
 `/var/lib/filenest/logs/ipfs.log`.
 
-Stop, restart, or follow an upgrade (replace the executable, then restart):
+Stop, restart, or follow an upgrade (copy the new archive's files over
+/opt/filenest, then restart):
 
 ```sh
 sudo systemctl stop filenest

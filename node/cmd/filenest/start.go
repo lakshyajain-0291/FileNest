@@ -12,7 +12,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,6 +178,7 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	plan.ipfs.Binary = c.shippedIPFS()
 	if err := checkPorts(plan.ports); err != nil {
 		return err
 	}
@@ -184,8 +187,12 @@ func (c *cli) start(ctx context.Context, args []string) error {
 	defer stopNode()
 	plan.http.Stop = stopNode
 
-	fmt.Fprintf(c.stdout, "Starting FileNest on network %q (the first start downloads IPFS and may take a minute)...\n",
-		cfg.Network.Name)
+	if plan.ipfs.Binary == "" {
+		fmt.Fprintf(c.stdout, "Starting FileNest on network %q (the first start downloads IPFS and may take a minute)...\n",
+			cfg.Network.Name)
+	} else {
+		fmt.Fprintf(c.stdout, "Starting FileNest on network %q...\n", cfg.Network.Name)
+	}
 	n, err := startNode(ctx, c.deps, plan)
 	if err != nil {
 		return fmt.Errorf("%w\nDetails are in %s", err, home.LogPath())
@@ -279,6 +286,29 @@ func statusAttrs(st service.Status) []any {
 	return []any{"peers", st.ConnectedPeers, "connected", connected, "roots", st.RootVectors,
 		"hosted_nodes", st.HostedNodes, "hosted_entries", st.HostedEntries, "library", st.LibraryFiles,
 		"embedder", string(st.Embedder), "ipfs", string(st.IPFS)}
+}
+
+// shippedIPFS returns the ipfs executable shipped next to filenest (the
+// release archives and the desktop app put it there, scripts/release.sh), or
+// "" if there is none, in which case the node downloads it on its first
+// start. A symbolic link to filenest (e.g. /usr/local/bin/filenest) is
+// followed to the directory it was installed in.
+func (c *cli) shippedIPFS() string {
+	if c.executable == nil {
+		return ""
+	}
+	exe, err := c.executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	path := filepath.Join(filepath.Dir(exe), kubo.BinaryName(runtime.GOOS))
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return path
 }
 
 // applySettings copies the settings flags given on the command line from s
