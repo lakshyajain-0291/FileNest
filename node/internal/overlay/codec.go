@@ -337,6 +337,9 @@ type branch struct {
 	shrink    []float64 // lambda_1..lambda_D
 	target    ref
 	credit    *big.Rat
+	// expect is the target's assignment count as the sender last saw it;
+	// 0 when unknown (see QueryRequest.expected_count).
+	expect uint64
 }
 
 func (c codec) queryRequest(req *wirev1.QueryRequest) (branch, error) {
@@ -361,6 +364,7 @@ func (c codec) queryRequest(req *wirev1.QueryRequest) (branch, error) {
 	if b.target, err = c.ref(req.GetTarget()); err != nil {
 		return b, err
 	}
+	b.expect = req.GetExpectedCount()
 	b.credit, err = parseCredit(req.GetCredit())
 	return b, err
 }
@@ -368,13 +372,14 @@ func (c codec) queryRequest(req *wirev1.QueryRequest) (branch, error) {
 // wire encodes b for the peer that evaluates it.
 func (b branch) wire() *wirev1.QueryRequest {
 	return &wirev1.QueryRequest{
-		QueryId:     b.id[:],
-		Client:      string(b.client),
-		Embedding:   b.embedding,
-		MatchRadius: b.beta,
-		Shrink:      b.shrink,
-		Target:      wireRef(b.target),
-		Credit:      b.credit.RatString(),
+		QueryId:       b.id[:],
+		Client:        string(b.client),
+		Embedding:     b.embedding,
+		MatchRadius:   b.beta,
+		Shrink:        b.shrink,
+		Target:        wireRef(b.target),
+		Credit:        b.credit.RatString(),
+		ExpectedCount: b.expect,
 	}
 }
 

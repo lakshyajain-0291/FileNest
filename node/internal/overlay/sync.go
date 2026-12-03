@@ -49,8 +49,13 @@ func (n *Node) handleSync(ctx context.Context, from network.PeerID, payload []by
 	// node with count 1 has at most one child or entry, the one the delta
 	// carries: the delta is the whole node and there is nothing to pull.
 	// This spares a pull per replica for every node created.
-	if delta.state.Count > 1 && n.store.get(delta.ref.key) == nil {
-		n.pull(ctx, delta.ref)
+	// A replica that holds the node but is more than one assignment behind
+	// the delta missed an earlier delta, whose child or entry this one does
+	// not carry, so it pulls too.
+	if delta.state.Count > 1 {
+		if h := n.store.get(delta.ref.key); h == nil || behind(h, delta.state.Count-1) {
+			n.pull(ctx, delta.ref)
+		}
 	}
 	if err := n.store.merge(delta); err != nil {
 		return nil, err

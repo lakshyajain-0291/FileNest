@@ -431,7 +431,13 @@ type QueryRequest struct {
 	// rational "p/q". The client starts with 1; a node splits its credit
 	// evenly among the children it forwards to and returns the rest to the
 	// client. The query is complete when the client has recovered credit 1.
-	Credit        string `protobuf:"bytes,7,opt,name=credit,proto3" json:"credit,omitempty"`
+	Credit string `protobuf:"bytes,7,opt,name=credit,proto3" json:"credit,omitempty"`
+	// Assignment count of the target as its parent (or, at depth 1, the
+	// client's root view) last recorded it. A replica holding fewer
+	// assignments missed a SYNC: it pulls from the other replicas, and if it
+	// is still behind it reports the branch failed rather than answer from
+	// stale state. 0 disables the check (senders that predate the field).
+	ExpectedCount uint64 `protobuf:"varint,8,opt,name=expected_count,json=expectedCount,proto3" json:"expected_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -513,6 +519,13 @@ func (x *QueryRequest) GetCredit() string {
 		return x.Credit
 	}
 	return ""
+}
+
+func (x *QueryRequest) GetExpectedCount() uint64 {
+	if x != nil {
+		return x.ExpectedCount
+	}
+	return 0
 }
 
 // Protocol /filenest/result/1: node -> client.
@@ -1330,7 +1343,7 @@ const file_filenest_api_wire_v1_wire_proto_rawDesc = "" +
 	"\x06create\x18\x05 \x01(\bR\x06create\"T\n" +
 	"\rIndexedNotice\x12\x10\n" +
 	"\x03cid\x18\x01 \x01(\tR\x03cid\x121\n" +
-	"\x04leaf\x18\x02 \x01(\v2\x1d.filenest.api.wire.v1.NodeRefR\x04leaf\"\xe9\x01\n" +
+	"\x04leaf\x18\x02 \x01(\v2\x1d.filenest.api.wire.v1.NodeRefR\x04leaf\"\x90\x02\n" +
 	"\fQueryRequest\x12\x19\n" +
 	"\bquery_id\x18\x01 \x01(\fR\aqueryId\x12\x16\n" +
 	"\x06client\x18\x02 \x01(\tR\x06client\x12\x1c\n" +
@@ -1338,7 +1351,8 @@ const file_filenest_api_wire_v1_wire_proto_rawDesc = "" +
 	"\fmatch_radius\x18\x04 \x01(\x01R\vmatchRadius\x12\x16\n" +
 	"\x06shrink\x18\x05 \x03(\x01R\x06shrink\x125\n" +
 	"\x06target\x18\x06 \x01(\v2\x1d.filenest.api.wire.v1.NodeRefR\x06target\x12\x16\n" +
-	"\x06credit\x18\a \x01(\tR\x06credit\"\xb4\x01\n" +
+	"\x06credit\x18\a \x01(\tR\x06credit\x12%\n" +
+	"\x0eexpected_count\x18\b \x01(\x04R\rexpectedCount\"\xb4\x01\n" +
 	"\vQueryResult\x12\x19\n" +
 	"\bquery_id\x18\x01 \x01(\fR\aqueryId\x125\n" +
 	"\amatches\x18\x02 \x03(\v2\x1b.filenest.api.wire.v1.MatchR\amatches\x12\x16\n" +

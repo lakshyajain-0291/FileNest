@@ -94,6 +94,12 @@ message QueryRequest {
   // evenly among the children it forwards to and returns the rest to the
   // client. The query is complete when the client has recovered credit 1.
   string credit = 7;
+  // Assignment count of the target as its parent (or, at depth 1, the
+  // client's root view) last recorded it. A replica holding fewer
+  // assignments missed a SYNC: it pulls from the other replicas, and if it
+  // is still behind it reports the branch failed rather than answer from
+  // stale state. 0 disables the check (senders that predate the field).
+  uint64 expected_count = 8;
 }
 
 // Protocol /filenest/result/1: node -> client.

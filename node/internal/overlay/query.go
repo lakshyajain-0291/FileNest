@@ -116,6 +116,7 @@ func (n *Node) forward(ctx context.Context, b branch, d int, active []hierarchy.
 	)
 	for _, c := range active {
 		b.target = ref{key: c.Key, depth: d}
+		b.expect = c.Centroid.Count
 		payload, err := proto.Marshal(b.wire())
 		wg.Go(func() {
 			var del delivery
@@ -192,6 +193,19 @@ func (n *Node) evaluate(ctx context.Context, b branch) {
 		n.reply(ctx, b, nil, b.credit, lost)
 		return
 	}
+	// A replica that holds the node but fewer assignments than its parent
+	// recorded missed a SYNC, so its children or entries may lack the ones
+	// that arrived since: answering from it would be a silent miss. Pull
+	// the newer state from the other replicas; if none has it, the branch
+	// failed and the search must not report itself complete.
+	if behind(h, b.expect) {
+		n.pull(ctx, b.target)
+		if h = n.store.get(b.target.key); h == nil || behind(h, b.expect) {
+			n.traceEval(b, false, 0, 0, 0)
+			n.reply(ctx, b, nil, b.credit, 1)
+			return
+		}
+	}
 	d := h.ref.depth
 	h.mu.Lock()
 	if d == n.codec.depth {
@@ -228,6 +242,17 @@ func (n *Node) traceEval(b branch, hosted bool, explored, total, matches int) {
 // reply returns credit, matches and failed branches to the client of b in
 // one attempt; if it is lost the client's search ends incomplete at its
 // deadline.
+// behind reports whether h holds fewer assignments than expect, the count
+// the query's sender recorded for it; expect 0 means unknown.
+func behind(h *hostedNode, expect uint64) bool {
+	if expect == 0 {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.state.Count < expect
+}
+
 func (n *Node) reply(ctx context.Context, b branch, matches []Match, credit *big.Rat, failed int) {
 	payload, err := proto.Marshal(&wirev1.QueryResult{
 		QueryId:        b.id[:],
