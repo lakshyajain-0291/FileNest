@@ -29,3 +29,22 @@ Thumbs.db
 
 # Experiment runs (harness output)
 /runs/
+
+# Overleaf session cookie - never commit
+.olauth
+paper/.olauth
+
+# Paper build artifacts
+paper/overleaf/*.pdf
+paper/overleaf/*.aux
+paper/overleaf/*.log
+paper/overleaf/*.out
+paper/overleaf/*.bbl
+paper/overleaf/*.blg
+
+# Large raw traces (kept off git)
+research/evidence/*.tgz
+research/evidence/*.zip
+
+# Local Claude Code settings
+.claude/settings.local.json
