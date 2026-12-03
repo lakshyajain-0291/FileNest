@@ -48,3 +48,7 @@ research/evidence/*.zip
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# overleaf-sync local state
+paper/overleaf/.olignore
+paper/overleaf/.olsync-state.json
