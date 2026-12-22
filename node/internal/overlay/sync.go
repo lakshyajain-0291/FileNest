@@ -10,10 +10,11 @@ import (
 )
 
 // replicate sends a change this peer applied to node r to the other members
-// of its replica set, one attempt each. It runs after the write was
-// acknowledged, so propagation never blocks the operation that caused it
-// (paper Section 5.1); a replica that misses a delta catches up with the
-// next one, which carries the node's full state.
+// of its replica set, resending to a replica that does not acknowledge
+// (replicaSet.sendRetry). It runs after the write was acknowledged, so
+// propagation never blocks the operation that caused it (paper Section
+// 5.1); a replica that still misses a delta catches up with the next one,
+// which carries the node's full state.
 func (n *Node) replicate(ctx context.Context, r ref, delta *wirev1.SyncRequest) {
 	var sent func(network.PeerID, []byte, error)
 	if n.trace != nil {
