@@ -4,6 +4,10 @@ updates:
     directory: /node
     schedule:
       interval: weekly
+    ignore:
+      # go-libp2p is on v0.x; old v6.x "+incompatible" tags are not newer releases.
+      - dependency-name: github.com/libp2p/go-libp2p
+        versions: [">= 1.0.0"]
   - package-ecosystem: pip
     directory: /python
     schedule:
