@@ -30,6 +30,8 @@ jobs:
           name: archives
           path: dist/*
           if-no-files-found: error
+          # Only the publish job reads these; the release keeps the files.
+          retention-days: 3
 
   desktop:
     name: Windows desktop installer
@@ -64,6 +66,8 @@ jobs:
           name: desktop
           path: desktop/dist/*.exe
           if-no-files-found: error
+          # Only the publish job reads these; the release keeps the files.
+          retention-days: 3
 
   publish:
     name: publish the release
