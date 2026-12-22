@@ -1,0 +1,12 @@
+{
+  "title": "FileNest: Rethinking Index Placement for Fault-Tolerant Decentralized Semantic Search (software and experiment records)",
+  "description": "FileNest is a peer-to-peer semantic search system: content embeddings are indexed in a hierarchy of tagging vectors spread over a Kademlia DHT, queries are pruned with covering radii, and a search reports when part of the network did not answer. This archive holds the implementation, the fault-injection harness, and the scripts and run records behind the preprint (experiments/). The build evaluated in the preprint is the tag preprint-v1 (commit a1f4ebc).",
+  "upload_type": "software",
+  "license": "MIT",
+  "creators": [
+    {"name": "Mahajan, Aradhya", "affiliation": "IIT Jodhpur"},
+    {"name": "Jain, Lakshya", "affiliation": "IIT Jodhpur"},
+    {"name": "Mohanty, Susil Kumar", "affiliation": "IIT Jodhpur"}
+  ],
+  "keywords": ["peer-to-peer", "semantic search", "distributed hash table", "vector search", "fault tolerance", "libp2p", "IPFS"]
+}
