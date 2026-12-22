@@ -25,7 +25,7 @@ jobs:
           cache-dependency-path: node/go.sum
       - name: Build the archives (filenest + ipfs per platform)
         run: VERSION="$GITHUB_REF_NAME" bash scripts/release.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: archives
           path: dist/*
@@ -61,7 +61,7 @@ jobs:
           npm ci
           npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
           npx electron-builder --win nsis --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop
           path: desktop/dist/*.exe
