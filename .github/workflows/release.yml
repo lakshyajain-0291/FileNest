@@ -104,5 +104,12 @@ jobs:
           EOF
           flags=()
           if [[ $TAG == v0.* || $TAG == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FileNest $TAG" \
-            --notes-file notes.md "${flags[@]}" ./*.zip ./*.tar.gz ./*.exe SHA256SUMS
+          files=(./*.zip ./*.tar.gz ./*.exe SHA256SUMS)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A release made by hand (or by an earlier run) keeps its title and
+            # notes; only the files are added or replaced.
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FileNest $TAG" \
+              --notes-file notes.md "${flags[@]}" "${files[@]}"
+          fi
