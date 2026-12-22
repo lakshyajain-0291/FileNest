@@ -3,10 +3,13 @@
 Peer-to-peer semantic search over decentralized, content-addressed storage.
 No peer holds the whole index: content embeddings are organised in a
 hierarchy of tagging vectors whose routing state is spread over the peers by
-a DHT, and queries are pruned with covering radii so they never miss a match.
+a DHT, and queries are pruned with covering radii so that pruning never drops
+a match. When part of the network does not answer, a search says so
+(`complete=false`) instead of returning a silently partial answer.
 
-This branch (`filenest-v2`) is a from-scratch implementation of the paper
-*FileNest: Distributed Semantic Retrieval over Decentralized Data*.
+Status: research prototype. This code accompanies the preprint *FileNest:
+Rethinking Index Placement for Fault-Tolerant Decentralized Semantic Search*
+(link to follow).
 
 * Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 * Development plan and workstreams: [docs/PLAN.md](docs/PLAN.md)
@@ -53,5 +56,11 @@ filenest status
 
 `filenestd` prints its `p2p address:` lines (use one for `-bootstrap`) and
 its `api address:`. The CLI reads `FILENEST_NODE`, `FILENEST_EMBEDDER` and
-`FILENEST_IPFS_API` (defaults `127.0.0.1:7070`, `192.0.2.10:50051`,
+`FILENEST_IPFS_API` (defaults `127.0.0.1:7070`, `127.0.0.1:50051`,
 `http://127.0.0.1:5001`).
+
+## Authors
+
+FileNest is written by Aradhya Mahajan ([@Aradhya2708](https://github.com/Aradhya2708))
+and Lakshya Jain ([@lakshyajain-0291](https://github.com/lakshyajain-0291)) at IIT Jodhpur.
+MIT licensed; see [LICENSE](LICENSE).

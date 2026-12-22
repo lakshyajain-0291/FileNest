@@ -27,7 +27,7 @@ from filenest.sdk.storage import ContentStore, KuboStore
 from filenest.search import QueryEmbedder, Searcher, SearchNode
 
 DEFAULT_NODE = "127.0.0.1:7070"
-DEFAULT_EMBEDDER = "192.0.2.10:50051"
+DEFAULT_EMBEDDER = "127.0.0.1:50051"
 DEFAULT_IPFS_API = "http://127.0.0.1:5001"
 
 _ERRORS = (ServiceError, ValueError, OSError, ImportError)

@@ -1,3 +1,5 @@
+# Example two-machine topology. Copy to lab.toml (git-ignored) and set your
+# own addresses; 192.0.2.x (RFC 5737) are documentation placeholders.
 # 10 peers on the laptop (behind Windows Firewall, reachable through relays)
 # and 35 peers on the GPU server. Relative paths are resolved against this
 # file's directory.

@@ -175,7 +175,7 @@ def test_remote_cluster(tmp_path: Path) -> None:
         check=True,
     )
     write_genesis(tmp_path / "genesis.json", np.random.default_rng(5))
-    lab = tomllib.loads((REPO / "harness" / "topologies" / "lab.toml").read_text("utf-8"))
+    lab = tomllib.loads((REPO / "harness" / "topologies" / "lab.example.toml").read_text("utf-8"))
     server = lab["machines"]["server"] | {
         "ssh": SSH,
         "listen_host": SSH.rpartition("@")[2],

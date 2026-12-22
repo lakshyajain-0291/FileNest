@@ -388,7 +388,7 @@ def main() -> None:
     up = sub.add_parser("up", help="build filenest and start the nodes")
     up.add_argument("--laptops", type=int, default=3)
     up.add_argument("--genesis", type=Path, default=REPO / "data" / "genesis.json")
-    up.add_argument("--embedder", default="192.0.2.10:50051")
+    up.add_argument("--embedder", default="127.0.0.1:50051")
     up.add_argument("--threshold", type=float, default=0.4)
     sub.add_parser("exercise", help="add, search, open and churn across the nodes")
     sub.add_parser("report", help="analyse every node's logs into report.md")

@@ -52,7 +52,7 @@ class TestParser:
         args = build_parser().parse_args(["status"])
         assert (args.node, args.embedder, args.ipfs_api) == (
             "127.0.0.1:7070",
-            "192.0.2.10:50051",
+            "127.0.0.1:50051",
             "http://127.0.0.1:5001",
         )
 

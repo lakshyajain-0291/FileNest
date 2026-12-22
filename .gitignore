@@ -52,3 +52,6 @@ research/evidence/*.zip
 # overleaf-sync local state
 paper/overleaf/.olignore
 paper/overleaf/.olsync-state.json
+
+# Real lab topology (addresses); keep local, see lab.example.toml
+harness/topologies/lab.toml

@@ -57,6 +57,10 @@ def ingest(ctx, fakes, documents, seed=1, **kwargs):
 # --- data ---------------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    not (DATA_DIR / "docs.csv").exists(),
+    reason="needs the local corpus in data/ (not in the repository)",
+)
 def test_topic_queries_cover_every_newsgroup_three_times():
     queries = load_topic_queries(TOPIC_QUERIES)
     with (DATA_DIR / "docs.csv").open(encoding="utf-8", newline="") as f:
@@ -66,6 +70,10 @@ def test_topic_queries_cover_every_newsgroup_three_times():
     assert all(q.kind == "topic" and q.text for q in queries)
 
 
+@pytest.mark.skipif(
+    not (DATA_DIR / "corpus-c0.csv").exists(),
+    reason="needs the local corpus in data/ (not in the repository)",
+)
 def test_real_probes_are_short_openings_of_held_out_posts():
     probes = load_probes(DATA_DIR, 200)
     assert len({p.label for p in probes}) == 200
