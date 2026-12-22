@@ -3,6 +3,7 @@ package overlay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -120,5 +121,23 @@ func TestFailoverAfterAckTimeout(t *testing.T) {
 	}
 	if _, err := rs.first(t.Context(), nil, nil, proto, nil); !errors.Is(err, errNoReplica) {
 		t.Errorf("empty replica set: error = %v, want errNoReplica", err)
+	}
+}
+
+func TestRetryLimit(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{network.ErrNoHandler, 1},
+		{network.ErrTooLarge, 1},
+		{network.ErrClosed, 1},
+		{fmt.Errorf("%w: stream reset", network.ErrUnreachable), eachAttempts / 2},
+		{context.DeadlineExceeded, eachAttempts},
+		{errors.New("dropped"), eachAttempts},
+	} {
+		if got := retryLimit(tc.err); got != tc.want {
+			t.Errorf("retryLimit(%v) = %d, want %d", tc.err, got, tc.want)
+		}
 	}
 }

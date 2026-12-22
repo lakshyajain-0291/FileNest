@@ -103,9 +103,10 @@ func (r replicaSet) read(ctx context.Context, key []byte, p network.Protocol, pa
 	return r.first(ctx, key, peers, p, payload)
 }
 
-// each makes one attempt to deliver payload to every replica except skip,
-// concurrently, and returns the joined errors. If sent is not nil it is
-// called, concurrently, with the outcome of every attempt.
+// each delivers payload to every replica except skip, concurrently, with up
+// to eachAttempts attempts per replica (sendRetry), and returns the joined
+// errors. If sent is not nil it is called, concurrently, with each
+// replica's final outcome.
 func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p network.Protocol, payload []byte, sent func(to network.PeerID, resp []byte, err error)) error {
 	peers, err := r.writeOrder(ctx, key)
 	if err != nil {
@@ -121,7 +122,7 @@ func (r replicaSet) each(ctx context.Context, key []byte, skip network.PeerID, p
 			continue
 		}
 		wg.Go(func() {
-			resp, err := r.send(ctx, to, p, payload)
+			resp, err := r.sendRetry(ctx, to, p, payload)
 			if sent != nil {
 				sent(to, resp, err)
 			}
@@ -170,6 +171,57 @@ func (r replicaSet) until(ctx context.Context, key []byte, peers []network.PeerI
 		}
 	}
 	return delivery{attempts: len(peers)}, fmt.Errorf("overlay: no replica acknowledged %s: %w", p, errors.Join(errs...))
+}
+
+// eachAttempts bounds the attempts each makes per replica, and
+// eachBackoff is the wait before the second; it doubles after each failure,
+// up to eachMaxBackoff.
+// A replica that misses a SYNC delta keeps answering from older state until
+// a later delta or pull reaches it, and if it missed the node's last delta
+// nothing later reveals the gap: the parent's expected count (mechanism 5)
+// comes from a parent copy that may itself have missed a delta. Resending
+// makes such a miss need every attempt to fail. Deltas carry the node's
+// full state and merge by newer, so a duplicate or reordered delta is
+// harmless.
+const (
+	eachAttempts   = 8
+	eachBackoff    = 50 * time.Millisecond
+	eachMaxBackoff = time.Second
+)
+
+// sendRetry is send, retried with backoff while ctx lasts, up to the
+// retryLimit of the latest failure; it returns the last attempt's outcome.
+func (r replicaSet) sendRetry(ctx context.Context, to network.PeerID, p network.Protocol, payload []byte) ([]byte, error) {
+	wait := eachBackoff
+	for attempt := 1; ; attempt++ {
+		resp, err := r.send(ctx, to, p, payload)
+		if err == nil || attempt >= retryLimit(err) || ctx.Err() != nil {
+			return resp, err
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, err
+		}
+		wait = min(2*wait, eachMaxBackoff)
+	}
+}
+
+// retryLimit is how many attempts sendRetry makes after a failure like
+// err. A peer that no longer serves the protocol, a message that is too
+// large and a closed host do not improve with resending. An unreachable
+// peer may be one whose stream was reset on a lossy link, or one that has
+// crashed and catches up by pulling when it returns (catchUp), so it gets
+// fewer attempts than a timeout or a lost message.
+func retryLimit(err error) int {
+	switch {
+	case errors.Is(err, network.ErrNoHandler), errors.Is(err, network.ErrTooLarge), errors.Is(err, network.ErrClosed):
+		return 1
+	case errors.Is(err, network.ErrUnreachable):
+		return eachAttempts / 2
+	default:
+		return eachAttempts
+	}
 }
 
 // send makes one attempt, bounded by tau.
