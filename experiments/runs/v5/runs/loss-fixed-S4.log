@@ -1,0 +1,34 @@
+runs-loss-fixed/20261110-211906-S4-s2
+2026-11-11 02:49:06,443 INFO fnharness.metrics: phase startup started
+2026-11-11 02:49:06,446 INFO fnharness.processes: starting S0
+2026-11-11 02:49:06,555 INFO fnharness.processes: starting S1
+2026-11-11 02:49:36,662 INFO fnharness.metrics: phase startup ended
+Traceback (most recent call last):
+  File "~/fn-fix/./venv/bin/fnharness", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/run.py", line 33, in main
+    return command(args, connectors or Connectors())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/run.py", line 124, in _run
+    run_scenario(
+  File "~/fn-fix/src/harness/src/fnharness/scenarios.py", line 582, in run_scenario
+    cluster.start()
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 244, in start
+    self._launch(serving, bootstrap=self._addresses([first]))
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 327, in _launch
+    for result in _each(
+                  ^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 1031, in _each
+    return [fn(x) for x in items]
+            ^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 328, in <lambda>
+    lambda m: self._drivers[m].launch(batches[m], READY_TIMEOUT), list(batches)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 936, in launch
+    return self._await_ready(offsets, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 995, in _await_ready
+    raise PeerStartError(_failure(name, f"exited with status {status}", text))
+fnharness.processes.PeerStartError: S1 exited with status 1; last log lines:
+  S1| filenestd: start p2p host: p2p: no bootstrap peer joined the routing table: context deadline exceeded

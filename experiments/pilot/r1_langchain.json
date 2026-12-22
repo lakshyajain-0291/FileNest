@@ -1,0 +1,20 @@
+{
+ "framework": "langchain-elasticsearch 1.0.0",
+ "strategy": "DenseVectorScriptScoreStrategy (exact)",
+ "healthy": {
+  "returned_normally": 200,
+  "raised": 0,
+  "python_warnings": 0,
+  "log_records_warning_or_above": 0,
+  "recall_mean": 1.0,
+  "returned_with_recall_below_1": 0
+ },
+ "node_killed": {
+  "returned_normally": 200,
+  "raised": 0,
+  "python_warnings": 0,
+  "log_records_warning_or_above": 0,
+  "recall_mean": 0.676,
+  "returned_with_recall_below_1": 194
+ }
+}

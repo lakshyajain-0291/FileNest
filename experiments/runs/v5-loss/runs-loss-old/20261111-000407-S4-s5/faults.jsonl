@@ -1,0 +1,14 @@
+{"t":1794355597.2247078,"peer":"S24","action":"crash","downtime_s":49.75967827828483}
+{"t":1794355646.9843667,"peer":"S24","action":"restart","downtime_s":null}
+{"t":1794355682.8778956,"peer":"S43","action":"crash","downtime_s":56.11624983327085}
+{"t":1794355683.7609243,"peer":"S31","action":"crash","downtime_s":48.797928371785844}
+{"t":1794355732.5588717,"peer":"S31","action":"restart","downtime_s":null}
+{"t":1794355738.994154,"peer":"S43","action":"restart","downtime_s":null}
+{"t":1794355773.8658478,"peer":"S26","action":"crash","downtime_s":37.188042961796526}
+{"t":1794355799.4612002,"peer":"S2","action":"crash","downtime_s":46.55918583897121}
+{"t":1794355811.0538657,"peer":"S26","action":"restart","downtime_s":null}
+{"t":1794355815.1962955,"peer":"S14","action":"crash","downtime_s":55.817268590427595}
+{"t":1794355846.020347,"peer":"S2","action":"restart","downtime_s":null}
+{"t":1794355858.7341352,"peer":"S12","action":"crash","downtime_s":48.0962713797193}
+{"t":1794355871.0135045,"peer":"S14","action":"restart","downtime_s":null}
+{"t":1794355906.8304198,"peer":"S12","action":"restart","downtime_s":null}

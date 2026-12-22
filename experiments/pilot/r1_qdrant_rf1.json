@@ -1,0 +1,32 @@
+{
+ "system": "qdrant v1.12.6",
+ "nodes": 3,
+ "shards": 6,
+ "replication_factor": 1,
+ "n": 100000,
+ "k": 10,
+ "count": 100000,
+ "healthy": {
+  "answered": 200,
+  "errored": 0,
+  "answered_recall_mean": 1.0,
+  "answered_with_recall_below_1": 0,
+  "error_kinds": {}
+ },
+ "node2_killed": {
+  "answered": 0,
+  "errored": 200,
+  "answered_recall_mean": 1.0,
+  "answered_with_recall_below_1": 0,
+  "error_kinds": {
+   "UnexpectedResponse: Unexpected Response: 500 (Internal Server Error)\nRaw response content:\nb'{\"status\":{\"error": 200
+  }
+ },
+ "node2_restarted": {
+  "answered": 200,
+  "errored": 0,
+  "answered_recall_mean": 1.0,
+  "answered_with_recall_below_1": 0,
+  "error_kinds": {}
+ }
+}

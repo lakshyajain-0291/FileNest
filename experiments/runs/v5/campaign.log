@@ -1,0 +1,36 @@
+=== S1 start 02:06:34
+=== S1 exit 0 02:07:46
+2026-11-11 02:07:31,557 INFO fnharness.scenarios: ingest: {'indexed': 999, 'failed': 1}; 999 objects acknowledged
+2026-11-11 02:07:41,471 INFO fnharness.scenarios: dedup: {'duplicate': 200}; 999 objects acknowledged
+2026-11-11 02:07:46,203 INFO fnharness.scenarios: queries: 260 searches, 0 failed, 0 incomplete, mean recall 1.0000
+=== S2 start 02:07:49
+=== S2 exit 0 02:14:54
+2026-11-11 02:08:46,642 INFO fnharness.scenarios: ingest: {'indexed': 1000}; 1000 objects acknowledged
+2026-11-11 02:14:52,563 INFO fnharness.scenarios: queries: 26652 searches, 0 failed, 0 incomplete, mean recall 1.0000
+=== S3 start 02:14:57
+=== S3 exit 0 02:16:04
+2026-11-11 02:15:54,807 INFO fnharness.scenarios: ingest: {'indexed': 1000}; 1000 objects acknowledged
+2026-11-11 02:16:04,309 INFO fnharness.scenarios: queries: 260 searches, 0 failed, 0 incomplete, mean recall 1.0000
+=== S4 start 02:16:07
+=== S4 exit 0 02:24:12
+2026-11-11 02:17:04,354 INFO fnharness.scenarios: ingest: {'indexed': 1000}; 1000 objects acknowledged
+2026-11-11 02:24:10,345 INFO fnharness.scenarios: queries: 30238 searches, 0 failed, 0 incomplete, mean recall 1.0000
+=== S6 start 02:24:15
+=== S6 exit 0 02:25:45
+2026-11-11 02:25:14,642 INFO fnharness.scenarios: ingest: {'indexed': 999, 'failed': 1}; 999 objects acknowledged
+2026-11-11 02:25:35,279 INFO fnharness.scenarios: queries-exact: 195 searches, 0 failed, 0 incomplete, mean recall 1.0000
+2026-11-11 02:25:35,919 INFO fnharness.scenarios: queries-rho=0.9-topic: 45 searches, 0 failed, 0 incomplete, mean recall 0.8511
+2026-11-11 02:25:38,758 INFO fnharness.scenarios: queries-rho=0.9-probe: 150 searches, 0 failed, 0 incomplete, mean recall 0.9903
+2026-11-11 02:25:39,526 INFO fnharness.scenarios: queries-rho=0.95-topic: 45 searches, 0 failed, 0 incomplete, mean recall 0.8511
+2026-11-11 02:25:42,314 INFO fnharness.scenarios: queries-rho=0.95-probe: 150 searches, 0 failed, 0 incomplete, mean recall 0.9903
+2026-11-11 02:25:42,988 INFO fnharness.scenarios: queries-rho=0.99-topic: 45 searches, 0 failed, 0 incomplete, mean recall 0.9844
+2026-11-11 02:25:45,628 INFO fnharness.scenarios: queries-rho=0.99-probe: 150 searches, 0 failed, 0 incomplete, mean recall 0.9903
+=== S7-genesis-kr1 start 02:25:49
+=== S7-genesis-kr1 exit 0 02:32:53
+2026-11-11 02:26:45,929 INFO fnharness.scenarios: ingest: {'indexed': 1000}; 1000 objects acknowledged
+2026-11-11 02:32:51,941 INFO fnharness.scenarios: queries: 26133 searches, 0 failed, 23541 incomplete, mean recall 0.9741
+=== S7-genesis start 02:32:56
+=== S7-genesis exit 0 02:40:02
+2026-11-11 02:33:55,300 INFO fnharness.scenarios: ingest: {'indexed': 1000}; 1000 objects acknowledged
+2026-11-11 02:40:01,228 INFO fnharness.scenarios: queries: 26568 searches, 0 failed, 0 incomplete, mean recall 1.0000
+CAMPAIGN-DONE

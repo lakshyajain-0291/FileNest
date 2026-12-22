@@ -1,0 +1,10 @@
+{"t":1794342994.9054263,"phase":"startup","event":"start"}
+{"t":1794342995.406016,"phase":"startup","event":"end"}
+{"t":1794342995.409883,"phase":"ingest","event":"start"}
+{"t":1794343051.5571206,"phase":"ingest","event":"end"}
+{"t":1794343051.5584254,"phase":"settle","event":"start"}
+{"t":1794343056.5587945,"phase":"settle","event":"end"}
+{"t":1794343056.560078,"phase":"dedup","event":"start"}
+{"t":1794343061.4710138,"phase":"dedup","event":"end"}
+{"t":1794343062.348491,"phase":"queries","event":"start"}
+{"t":1794343066.203377,"phase":"queries","event":"end"}

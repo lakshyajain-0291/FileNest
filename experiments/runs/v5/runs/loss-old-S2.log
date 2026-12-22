@@ -1,0 +1,37 @@
+runs-loss-old/20261110-211854-S2-s2
+2026-11-11 02:48:54,762 INFO fnharness.metrics: phase startup started
+2026-11-11 02:48:54,781 INFO fnharness.processes: starting S0
+2026-11-11 02:48:54,889 INFO fnharness.processes: starting S1
+2026-11-11 02:48:54,998 INFO fnharness.processes: starting S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 S15 S16 S17 S18 S19 S20 S21 S22 S23 S24 S25 S26 S27 S28 S29 S30 S31 S32 S33 S34 S35 S36 S37 S38 S39 S40 S41 S42 S43 S44
+2026-11-11 02:48:55,209 INFO fnharness.metrics: phase startup ended
+Traceback (most recent call last):
+  File "~/fn-fix/./venv/bin/fnharness", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/run.py", line 33, in main
+    return command(args, connectors or Connectors())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/run.py", line 124, in _run
+    run_scenario(
+  File "~/fn-fix/src/harness/src/fnharness/scenarios.py", line 582, in run_scenario
+    cluster.start()
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 246, in start
+    self._launch(rest, bootstrap=self._addresses(p for p in peers if p.bootstrap))
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 327, in _launch
+    for result in _each(
+                  ^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 1031, in _each
+    return [fn(x) for x in items]
+            ^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 328, in <lambda>
+    lambda m: self._drivers[m].launch(batches[m], READY_TIMEOUT), list(batches)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 936, in launch
+    return self._await_ready(offsets, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/fn-fix/src/harness/src/fnharness/processes.py", line 995, in _await_ready
+    raise PeerStartError(_failure(name, f"exited with status {status}", text))
+fnharness.processes.PeerStartError: S17 exited with status 1; last log lines:
+  S17| time=2026-11-11T02:48:55.055+05:30 level=WARN msg="p2p: bootstrap peer unreachable" peer=12D3KooWGykgHzXgwsGJpcHz4kaStgSWCPuL4y3fJJFqFuEdXfUx err="failed to dial: failed to dial 12D3KooWGykgHzXgwsGJpcHz4kaStgSWCPuL4y3fJJFqFuEdXfUx: all dials failed\n  * [/ip4/127.0.0.1/tcp/4502] failed to negotiate security protocol: read tcp4 127.0.0.1:4518->127.0.0.1:4502: read: connection reset by peer"
+  S17| time=2026-11-11T02:48:55.055+05:30 level=WARN msg="p2p: bootstrap peer unreachable" peer=12D3KooWFn667dBMKddpFCJ26bxFSMwDzB33yRZzqt2P3UqjTbzm err="failed to dial: failed to dial 12D3KooWFn667dBMKddpFCJ26bxFSMwDzB33yRZzqt2P3UqjTbzm: all dials failed\n  * [/ip4/127.0.0.1/tcp/4501] failed to negotiate security protocol: read tcp4 127.0.0.1:4518->127.0.0.1:4501: read: connection reset by peer"
+  S17| filenestd: start p2p host: p2p: none of 2 bootstrap peers is reachable

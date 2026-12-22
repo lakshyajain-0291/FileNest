@@ -1,0 +1,25 @@
+{
+ "system": "weaviate 1.27.3",
+ "mode": "kill",
+ "rf": 1,
+ "index": "flat",
+ "ingest_failed_batches": 0,
+ "healthy": {
+  "consistency": "-",
+  "answered": 200,
+  "errored": 0,
+  "recall_mean": 1.0,
+  "answered_below_1": 0,
+  "error_kinds": {}
+ },
+ "node_killed": {
+  "consistency": "-",
+  "answered": 0,
+  "errored": 200,
+  "recall_mean": 1.0,
+  "answered_below_1": 0,
+  "error_kinds": {
+   "[{'locations': [{'column': 6, 'line': 1}], 'message': 'explorer: get class: conc": 200
+  }
+ }
+}

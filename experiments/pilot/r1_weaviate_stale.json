@@ -1,0 +1,24 @@
+{
+ "system": "weaviate 1.27.3",
+ "mode": "stale",
+ "rf": 2,
+ "index": "flat",
+ "ingest_first_half_failed": 0,
+ "ingest_second_half_node_down_failed": 0,
+ "after_restart_ONE": {
+  "consistency": "ONE",
+  "answered": 3400,
+  "errored": 0,
+  "recall_mean": 0.9094,
+  "answered_below_1": 1759,
+  "error_kinds": {}
+ },
+ "after_restart_QUORUM": {
+  "consistency": "QUORUM",
+  "answered": 2000,
+  "errored": 0,
+  "recall_mean": 0.9882,
+  "answered_below_1": 146,
+  "error_kinds": {}
+ }
+}

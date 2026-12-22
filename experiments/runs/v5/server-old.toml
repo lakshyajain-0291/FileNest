@@ -1,0 +1,24 @@
+# 45 peers, all on the GPU server (the orchestrator runs here too).
+genesis = "data/genesis.json"
+embedder = "127.0.0.1:50051"
+bootstrap = ["S0", "S1"]
+relays = ["S0", "S1"]
+
+[daemon]
+ack_timeout = "2s"
+root_publish_interval = "1s"
+log_level = "info"
+trace = true
+
+[machines.server]
+listen_host = "127.0.0.1"
+workdir = "var"
+filenestd = "~/filenest/harness/bin/filenestd"
+kubo_api = "http://127.0.0.1:5001"
+
+[[groups]]
+machine = "server"
+prefix = "S"
+count = 45
+p2p_base = 4501
+api_base = 7501

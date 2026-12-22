@@ -1,0 +1,147 @@
+[
+ {
+  "dataset": "sift-128-euclidean",
+  "n": 100000,
+  "dim": 128,
+  "queries": 100,
+  "k": 100,
+  "answer_frac": 0.001,
+  "beta_median_deg": 31.84,
+  "qdoc_mean_sd_deg": [
+   64.36,
+   13.65
+  ],
+  "nn_median_deg": 29.08,
+  "pair_median_deg": 66.67,
+  "relative_contrast": 2.29,
+  "balltree_cost": 0.9164,
+  "alpha1_deg": 41.22,
+  "alphaD_deg": 31.84,
+  "beta0_clamped": false,
+  "tagging_vectors": [
+   619,
+   5748,
+   24091
+  ],
+  "docs_per_leaf": 4.15,
+  "filenest_D3_cost": 0.9876,
+  "filenest_D1_cost": 1.0029,
+  "runtime_s": 17.0
+ },
+ {
+  "dataset": "glove-100-angular",
+  "n": 100000,
+  "dim": 100,
+  "queries": 100,
+  "k": 100,
+  "answer_frac": 0.001,
+  "beta_median_deg": 62.86,
+  "qdoc_mean_sd_deg": [
+   82.37,
+   6.8
+  ],
+  "nn_median_deg": 60.44,
+  "pair_median_deg": 82.8,
+  "relative_contrast": 1.37,
+  "balltree_cost": 1.041,
+  "alpha1_deg": 73.27,
+  "alphaD_deg": 62.86,
+  "beta0_clamped": false,
+  "tagging_vectors": [
+   371,
+   6691,
+   25990
+  ],
+  "docs_per_leaf": 3.85,
+  "filenest_D3_cost": 1.0604,
+  "filenest_D1_cost": 1.0035,
+  "runtime_s": 18.4
+ },
+ {
+  "dataset": "nytimes-256-angular",
+  "n": 100000,
+  "dim": 256,
+  "queries": 100,
+  "k": 100,
+  "answer_frac": 0.001,
+  "beta_median_deg": 77.11,
+  "qdoc_mean_sd_deg": [
+   89.12,
+   3.72
+  ],
+  "nn_median_deg": 73.68,
+  "pair_median_deg": 89.15,
+  "relative_contrast": 1.21,
+  "balltree_cost": 1.041,
+  "alpha1_deg": 81.96,
+  "alphaD_deg": 77.11,
+  "beta0_clamped": false,
+  "tagging_vectors": [
+   485,
+   8992,
+   27742
+  ],
+  "docs_per_leaf": 3.6,
+  "filenest_D3_cost": 1.092,
+  "filenest_D1_cost": 1.0039,
+  "runtime_s": 24.6
+ },
+ {
+  "dataset": "20ng-qwen3-asym",
+  "n": 10000,
+  "dim": 1024,
+  "queries": 60,
+  "k": 10,
+  "answer_frac": 0.001,
+  "beta_median_deg": 57.65,
+  "qdoc_mean_sd_deg": [
+   82.3,
+   4.96
+  ],
+  "nn_median_deg": 54.03,
+  "pair_median_deg": 79.77,
+  "relative_contrast": 1.48,
+  "balltree_cost": 1.0511,
+  "alpha1_deg": 64.63,
+  "alphaD_deg": 57.65,
+  "beta0_clamped": false,
+  "tagging_vectors": [
+   334,
+   1182,
+   2809
+  ],
+  "docs_per_leaf": 3.56,
+  "filenest_D3_cost": 1.1007,
+  "filenest_D1_cost": 1.0145,
+  "runtime_s": 3.8
+ },
+ {
+  "dataset": "20ng-bge-base-sym",
+  "n": 10000,
+  "dim": 768,
+  "queries": 60,
+  "k": 10,
+  "answer_frac": 0.001,
+  "beta_median_deg": 46.28,
+  "qdoc_mean_sd_deg": [
+   64.78,
+   4.41
+  ],
+  "nn_median_deg": 37.53,
+  "pair_median_deg": 57.81,
+  "relative_contrast": 1.54,
+  "balltree_cost": 1.0511,
+  "alpha1_deg": 44.88,
+  "alphaD_deg": 40.39,
+  "beta0_clamped": true,
+  "tagging_vectors": [
+   481,
+   1214,
+   2240
+  ],
+  "docs_per_leaf": 4.46,
+  "filenest_D3_cost": 1.0483,
+  "filenest_D1_cost": 1.0077,
+  "runtime_s": 3.3
+ }
+]

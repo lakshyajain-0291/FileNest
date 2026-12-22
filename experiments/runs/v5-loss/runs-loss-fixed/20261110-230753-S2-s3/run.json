@@ -1,0 +1,335 @@
+{
+  "run_id": "20261110-230753-S2-s3",
+  "scenario": "S2",
+  "description": "Crash-stop during queries: random kills, at most 2 down, no restart",
+  "seed": 3,
+  "started": 1794352073.904193,
+  "finished": 1794352536.7557843,
+  "peers": [
+    {
+      "name": "S0",
+      "machine": "server",
+      "peer_id": "12D3KooWFn667dBMKddpFCJ26bxFSMwDzB33yRZzqt2P3UqjTbzm"
+    },
+    {
+      "name": "S1",
+      "machine": "server",
+      "peer_id": "12D3KooWGykgHzXgwsGJpcHz4kaStgSWCPuL4y3fJJFqFuEdXfUx"
+    },
+    {
+      "name": "S2",
+      "machine": "server",
+      "peer_id": "12D3KooWQGczTtgkZMSkqim4T24iPazFwnJtqbq16EmmEpGrG7g9"
+    },
+    {
+      "name": "S3",
+      "machine": "server",
+      "peer_id": "12D3KooWM1F2VutX4dvs8kGJYQZXFeHX3HJatSmnUFjQsNcw8fqT"
+    },
+    {
+      "name": "S4",
+      "machine": "server",
+      "peer_id": "12D3KooWLgSd2G8MGXhQCAq3LUj23Umn4HP8frfsRKHB7hyiDPpF"
+    },
+    {
+      "name": "S5",
+      "machine": "server",
+      "peer_id": "12D3KooWQSTsDY2MQDFcYtghTk8U1ypjoupbXZpoEnWhtWYYY2j9"
+    },
+    {
+      "name": "S6",
+      "machine": "server",
+      "peer_id": "12D3KooWKqUwJ4otY6Roha7pRm3YmqoAj3onGrrAyJNc4mQ4YezE"
+    },
+    {
+      "name": "S7",
+      "machine": "server",
+      "peer_id": "12D3KooWFpttgujMDsAy3HbPys1zkSuotaTTPkf8TwKKJfUBvwz4"
+    },
+    {
+      "name": "S8",
+      "machine": "server",
+      "peer_id": "12D3KooWNAwa28J7HjXzHCEyiZTdFUpJ78AthZ37GFDwBuN59oms"
+    },
+    {
+      "name": "S9",
+      "machine": "server",
+      "peer_id": "12D3KooWLP7vwzehwSqBqbLKubZymWFcGZ2FoYPzwzvXVoPbKMGL"
+    },
+    {
+      "name": "S10",
+      "machine": "server",
+      "peer_id": "12D3KooWFsds5WzohM8ktsFhogH4WbLk5bXj56TJngUVxVu7kXM7"
+    },
+    {
+      "name": "S11",
+      "machine": "server",
+      "peer_id": "12D3KooWJriY6tCtDUm7xNqo7CbfBG2pN9BbuLfUg2xz1837BBRZ"
+    },
+    {
+      "name": "S12",
+      "machine": "server",
+      "peer_id": "12D3KooWC42zUn5b8JsnT9JT3ThjNPSDm8SnEd5x1vv8qeqKbQ5A"
+    },
+    {
+      "name": "S13",
+      "machine": "server",
+      "peer_id": "12D3KooWCFNiopTkSYJ8p1MoBqxzY3kHj5n3zg28JSNfGM9M6Sap"
+    },
+    {
+      "name": "S14",
+      "machine": "server",
+      "peer_id": "12D3KooWFFBiaRAYwhMYpFZxGHr2JCN6xBHFk45QYgABvXyBCfd2"
+    },
+    {
+      "name": "S15",
+      "machine": "server",
+      "peer_id": "12D3KooWHrS3s62GLE4Uxffb3oecwCZcRVJcwLaWMXpnQGmZiPyD"
+    },
+    {
+      "name": "S16",
+      "machine": "server",
+      "peer_id": "12D3KooWSM3RzfjffrVkehpyWHGnWNNXoScUpq3GK8sqkxWzxdVt"
+    },
+    {
+      "name": "S17",
+      "machine": "server",
+      "peer_id": "12D3KooWR2c5RcUm9Aom1Rs2QXUMx9e4JNNmmHVCKqscCvgJyZ5o"
+    },
+    {
+      "name": "S18",
+      "machine": "server",
+      "peer_id": "12D3KooWRd5Gf1sqM6ePJW4GBLNin4jHDVBFPAAars7p2aSEtVHQ"
+    },
+    {
+      "name": "S19",
+      "machine": "server",
+      "peer_id": "12D3KooWMXHoXjwRCpeQdHX4zQeY4SEzYreid4xGPadpwpX8aSzV"
+    },
+    {
+      "name": "S20",
+      "machine": "server",
+      "peer_id": "12D3KooWBhDxc1F7wipZ6RgHuWUKwFwaXjEb6xF2XsfLPz7UB8aq"
+    },
+    {
+      "name": "S21",
+      "machine": "server",
+      "peer_id": "12D3KooWN33bN1DGfsCfaHw3vqupu2qPDUdAZjFnYvi6wUUBGcbN"
+    },
+    {
+      "name": "S22",
+      "machine": "server",
+      "peer_id": "12D3KooWC5t1v5fUrmJTL2EBgzte3XVbWRdwsE1s8kcKQRa7vwMg"
+    },
+    {
+      "name": "S23",
+      "machine": "server",
+      "peer_id": "12D3KooWQciyAmZGYrquS4Hzkvk39S2kpqN5EuUHJHsrypgMsUyg"
+    },
+    {
+      "name": "S24",
+      "machine": "server",
+      "peer_id": "12D3KooWNYgoFNuV1p7Rj7bcci8DnUws4WUSk7rQcLisTxD7QM3h"
+    },
+    {
+      "name": "S25",
+      "machine": "server",
+      "peer_id": "12D3KooWA8dFEnSsRJu5tmQDop7dPkFpAsGpuwy1etD8Md3dFPv2"
+    },
+    {
+      "name": "S26",
+      "machine": "server",
+      "peer_id": "12D3KooWKuY1pvu2bS3qdtt54kGiRQEW3mjHjzgUW9Ji988sAhqV"
+    },
+    {
+      "name": "S27",
+      "machine": "server",
+      "peer_id": "12D3KooWLPkZUSkQY5MvjPqzMRunKBPK9d7gCCczhwu9dvWpn3oJ"
+    },
+    {
+      "name": "S28",
+      "machine": "server",
+      "peer_id": "12D3KooWNmZAbUQeREDLH9fbqxtUKNbfamQbdEDQt8QMebMowuyE"
+    },
+    {
+      "name": "S29",
+      "machine": "server",
+      "peer_id": "12D3KooWMb7ApDj3yLThxsytgWjUWnCqm8fPWjCaFzbRoTSe7QkK"
+    },
+    {
+      "name": "S30",
+      "machine": "server",
+      "peer_id": "12D3KooWDpgxq6jzB6129X4ZbVa3g53t9tjmjTAguuauGrNad5Ay"
+    },
+    {
+      "name": "S31",
+      "machine": "server",
+      "peer_id": "12D3KooWFEQ6w3WfcsMFFCgvzu7AotjCorKyY8KAzYbiLYrQTpKb"
+    },
+    {
+      "name": "S32",
+      "machine": "server",
+      "peer_id": "12D3KooWQyvkoKi2z9zEKKFd7xfcCCDGMasekUgNetrcxjLFL3gt"
+    },
+    {
+      "name": "S33",
+      "machine": "server",
+      "peer_id": "12D3KooWSkRUg6JPjXDJN5KAR1vneMmBR8utz5gJkHdyHnecQnhK"
+    },
+    {
+      "name": "S34",
+      "machine": "server",
+      "peer_id": "12D3KooWRG3oLLby6UotnTfLH3auiHaUvR8NTPBVWV3Q5E9bXce8"
+    },
+    {
+      "name": "S35",
+      "machine": "server",
+      "peer_id": "12D3KooWMvwMDUgpZnTWwBcXkpmPJ8oRjngbDHuL41CFXP4WCtSf"
+    },
+    {
+      "name": "S36",
+      "machine": "server",
+      "peer_id": "12D3KooWKCtBCsVf7sVVZBXF5itE9C6vjtp8dLXxHYwFrZzqUHq7"
+    },
+    {
+      "name": "S37",
+      "machine": "server",
+      "peer_id": "12D3KooWMkkvFRXMek7rwgPPwMtQNEuwLUoE6PbaUEcbaJakxohU"
+    },
+    {
+      "name": "S38",
+      "machine": "server",
+      "peer_id": "12D3KooWJxJVRaxxUHwhCMWpTm9vdmnAJzBNKu3LaxNRwf26kG6U"
+    },
+    {
+      "name": "S39",
+      "machine": "server",
+      "peer_id": "12D3KooWLSuVTDmyyznqXdkYXmNWCYt3AaCRS6CrzS6xfk9Ay6Hm"
+    },
+    {
+      "name": "S40",
+      "machine": "server",
+      "peer_id": "12D3KooWEErL7wPyyEzXrESLA4gBT6sEuxo94LTJAUkidi5zawH9"
+    },
+    {
+      "name": "S41",
+      "machine": "server",
+      "peer_id": "12D3KooWDJ43GmpXcMWzeJBDvSyVSTLBzF1NQjgTPXEHfnDWo1g9"
+    },
+    {
+      "name": "S42",
+      "machine": "server",
+      "peer_id": "12D3KooWPq65KR2Q93RwdwoGPQnLRGCKhRf8d3URW8oKb5P5x6Vn"
+    },
+    {
+      "name": "S43",
+      "machine": "server",
+      "peer_id": "12D3KooWPiY5iRcm342xoPyoT5SBL1vB9PRiQU81JWHtwhqpGWNp"
+    },
+    {
+      "name": "S44",
+      "machine": "server",
+      "peer_id": "12D3KooWMfd3sQnXaF2dzTExngrRd6EaFfrxQ5JBSGg1oVtCYWKf"
+    }
+  ],
+  "clock_offsets": {
+    "server": 0.0
+  },
+  "parameters": {
+    "topology": "server.toml",
+    "bootstrap": [
+      "S0",
+      "S1"
+    ],
+    "relays": [
+      "S0",
+      "S1"
+    ],
+    "genesis_file": "~/fn-fix/data/genesis.json",
+    "documents": 1000,
+    "queries": 260,
+    "workers": 8,
+    "topic_threshold": 0.4,
+    "probe_threshold": 0.6,
+    "settle_s": 5.0,
+    "gets": 50,
+    "search_timeout_s": 10.0,
+    "status_interval_s": 2.0,
+    "faults": {
+      "seed": 3,
+      "start_after_s": 30.0,
+      "duration_s": 300.0,
+      "rate_per_min": 1.0,
+      "max_down": 2,
+      "downtime_s": null,
+      "targets": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7",
+        "S8",
+        "S9",
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14",
+        "S15",
+        "S16",
+        "S17",
+        "S18",
+        "S19",
+        "S20",
+        "S21",
+        "S22",
+        "S23",
+        "S24",
+        "S25",
+        "S26",
+        "S27",
+        "S28",
+        "S29",
+        "S30",
+        "S31",
+        "S32",
+        "S33",
+        "S34",
+        "S35",
+        "S36",
+        "S37",
+        "S38",
+        "S39",
+        "S40",
+        "S41",
+        "S42",
+        "S43",
+        "S44"
+      ],
+      "protected": [
+        "S0",
+        "S1"
+      ]
+    },
+    "tail_s": 30.0,
+    "model": "Qwen/Qwen3-Embedding-0.6B",
+    "dimension": 1024,
+    "D": 3,
+    "alpha": [
+      1.0900606062651061,
+      0.9753242185450853,
+      0.8726646259971648
+    ],
+    "beta0": 0.8726646259971648,
+    "k_r": 3,
+    "shrink": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roots": 20
+  }
+}

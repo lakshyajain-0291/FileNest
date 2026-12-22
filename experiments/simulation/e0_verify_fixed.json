@@ -1,0 +1,251 @@
+[
+ {
+  "seed": 42,
+  "bootstrap": true,
+  "bootstrap_alpha1_eta95_deg": 63.794,
+  "bootstrap_alpha1_max_deg": 72.764,
+  "tagging_vectors": [
+   135,
+   776,
+   929
+  ],
+  "docs_per_leaf": 1.076,
+  "psi_deg": {
+   "d1": {
+    "mean": 16.93,
+    "max": 101.2,
+    "at_pi": 0
+   },
+   "d2": {
+    "mean": 4.69,
+    "max": 142.33,
+    "at_pi": 0
+   },
+   "d3": {
+    "mean": 1.25,
+    "max": 93.35,
+    "at_pi": 0
+   }
+  },
+  "max_leaf_count": 12,
+  "curve": [
+   {
+    "beta_deg": 50,
+    "recall_semantic": 0.0057,
+    "examined_frac": 0.0593,
+    "speedup_vs_flat": 16.86,
+    "nodes_visited": 81.3
+   },
+   {
+    "beta_deg": 60,
+    "recall_semantic": 0.0483,
+    "examined_frac": 0.0823,
+    "speedup_vs_flat": 12.15,
+    "nodes_visited": 135.1
+   },
+   {
+    "beta_deg": 65,
+    "recall_semantic": 0.126,
+    "examined_frac": 0.1042,
+    "speedup_vs_flat": 9.59,
+    "nodes_visited": 159.9
+   },
+   {
+    "beta_deg": 70,
+    "recall_semantic": 0.308,
+    "examined_frac": 0.125,
+    "speedup_vs_flat": 8.0,
+    "nodes_visited": 188.8
+   },
+   {
+    "beta_deg": 75,
+    "recall_semantic": 0.593,
+    "examined_frac": 0.1733,
+    "speedup_vs_flat": 5.77,
+    "nodes_visited": 272.2
+   },
+   {
+    "beta_deg": 80,
+    "recall_semantic": 0.8533,
+    "examined_frac": 0.3289,
+    "speedup_vs_flat": 3.04,
+    "nodes_visited": 560.3
+   },
+   {
+    "beta_deg": 85,
+    "recall_semantic": 0.9763,
+    "examined_frac": 0.726,
+    "speedup_vs_flat": 1.38,
+    "nodes_visited": 1313.3
+   }
+  ],
+  "exactness_silent_misses": 0,
+  "exactness_truths_checked": 63319
+ },
+ {
+  "seed": 42,
+  "bootstrap": false,
+  "bootstrap_alpha1_eta95_deg": 63.794,
+  "bootstrap_alpha1_max_deg": 72.764,
+  "tagging_vectors": [
+   289,
+   755,
+   929
+  ],
+  "docs_per_leaf": 1.076,
+  "psi_deg": {
+   "d1": {
+    "mean": 23.15,
+    "max": 180.0,
+    "at_pi": 9
+   },
+   "d2": {
+    "mean": 5.12,
+    "max": 146.11,
+    "at_pi": 0
+   },
+   "d3": {
+    "mean": 1.25,
+    "max": 93.35,
+    "at_pi": 0
+   }
+  },
+  "max_leaf_count": 12,
+  "curve": [
+   {
+    "beta_deg": 50,
+    "recall_semantic": 0.0057,
+    "examined_frac": 0.0576,
+    "speedup_vs_flat": 17.36,
+    "nodes_visited": 119.3
+   },
+   {
+    "beta_deg": 60,
+    "recall_semantic": 0.0483,
+    "examined_frac": 0.0824,
+    "speedup_vs_flat": 12.14,
+    "nodes_visited": 187.7
+   },
+   {
+    "beta_deg": 65,
+    "recall_semantic": 0.126,
+    "examined_frac": 0.1043,
+    "speedup_vs_flat": 9.58,
+    "nodes_visited": 213.3
+   },
+   {
+    "beta_deg": 70,
+    "recall_semantic": 0.308,
+    "examined_frac": 0.1251,
+    "speedup_vs_flat": 7.99,
+    "nodes_visited": 242.1
+   },
+   {
+    "beta_deg": 75,
+    "recall_semantic": 0.593,
+    "examined_frac": 0.1734,
+    "speedup_vs_flat": 5.77,
+    "nodes_visited": 328.5
+   },
+   {
+    "beta_deg": 80,
+    "recall_semantic": 0.8533,
+    "examined_frac": 0.3295,
+    "speedup_vs_flat": 3.03,
+    "nodes_visited": 629.3
+   },
+   {
+    "beta_deg": 85,
+    "recall_semantic": 0.9763,
+    "examined_frac": 0.7262,
+    "speedup_vs_flat": 1.38,
+    "nodes_visited": 1420.1
+   }
+  ],
+  "exactness_silent_misses": 0,
+  "exactness_truths_checked": 63319
+ },
+ {
+  "seed": 7,
+  "bootstrap": true,
+  "bootstrap_alpha1_eta95_deg": 64.518,
+  "bootstrap_alpha1_max_deg": 75.803,
+  "tagging_vectors": [
+   142,
+   727,
+   909
+  ],
+  "docs_per_leaf": 1.1,
+  "psi_deg": {
+   "d1": {
+    "mean": 16.18,
+    "max": 99.23,
+    "at_pi": 0
+   },
+   "d2": {
+    "mean": 5.79,
+    "max": 164.54,
+    "at_pi": 0
+   },
+   "d3": {
+    "mean": 1.83,
+    "max": 102.95,
+    "at_pi": 0
+   }
+  },
+  "max_leaf_count": 12,
+  "curve": [
+   {
+    "beta_deg": 50,
+    "recall_semantic": 0.0063,
+    "examined_frac": 0.0649,
+    "speedup_vs_flat": 15.41,
+    "nodes_visited": 92.6
+   },
+   {
+    "beta_deg": 60,
+    "recall_semantic": 0.0497,
+    "examined_frac": 0.1071,
+    "speedup_vs_flat": 9.34,
+    "nodes_visited": 152.9
+   },
+   {
+    "beta_deg": 65,
+    "recall_semantic": 0.121,
+    "examined_frac": 0.1428,
+    "speedup_vs_flat": 7.0,
+    "nodes_visited": 189.1
+   },
+   {
+    "beta_deg": 70,
+    "recall_semantic": 0.2847,
+    "examined_frac": 0.1649,
+    "speedup_vs_flat": 6.06,
+    "nodes_visited": 217.6
+   },
+   {
+    "beta_deg": 75,
+    "recall_semantic": 0.5787,
+    "examined_frac": 0.2129,
+    "speedup_vs_flat": 4.7,
+    "nodes_visited": 297.2
+   },
+   {
+    "beta_deg": 80,
+    "recall_semantic": 0.8313,
+    "examined_frac": 0.3613,
+    "speedup_vs_flat": 2.77,
+    "nodes_visited": 565.2
+   },
+   {
+    "beta_deg": 85,
+    "recall_semantic": 0.971,
+    "examined_frac": 0.7361,
+    "speedup_vs_flat": 1.36,
+    "nodes_visited": 1271.1
+   }
+  ],
+  "exactness_silent_misses": 0,
+  "exactness_truths_checked": 63741
+ }
+]
